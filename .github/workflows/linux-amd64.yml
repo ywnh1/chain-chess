@@ -172,8 +172,11 @@ jobs:
           # 就继续出包，产物看着正常但应用商店/桌面环境认不出来。
           if command -v appstreamcli >/dev/null 2>&1; then
             echo "--- AppStream 校验 ---"
+            appstreamcli --version 2>&1 | head -2 || true
             set +e
-            appstreamcli --no-net validate-tree "$APPDIR" > /tmp/appstream.log 2>&1
+            # 选项必须跟在子命令后面：appstreamcli 把首个非选项参数当子命令，
+            # 写成 `appstreamcli --no-net validate-tree` 会报 "Command '--no-net' is unknown"。
+            appstreamcli validate-tree --no-net "$APPDIR" > /tmp/appstream.log 2>&1
             ASC=$?
             set -e
             cat /tmp/appstream.log
