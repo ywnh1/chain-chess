@@ -3867,6 +3867,14 @@ function onBeFileChosen(ev){
 const HISTORY_MEM_MAX=500;  // 内存上限，超出则刷盘
 const HISTORY_MEM_KEEP=100; // 刷盘后保留条数
 
+/// 传给引擎的「已落手数」（前两轮免疫碾压判胜靠它）。
+///
+/// 别直接写 gameHistory.length 之外的算法：开局/读档时都会先 recordHistory()
+/// 写一条 mv=null 的初始快照，于是「落子前的 length」恰好等于「落子后的实际手数」。
+/// check_win 正是在落子之后调的，两边刚好抵消，不存在 off-by-one。
+/// 改这里之前先确认初始快照仍然写入，否则保护期会整体错手。
+function movesPlayedNow(){return gameHistory.length;}
+
 function recordHistory(mv){
   let sn={};
   for(let p=0;p<maxPlayers;p++){
@@ -4761,7 +4769,7 @@ async function fastFinish(){
       firstMovePos:firstMovePos,
       gameCount:gameCount,
       // 一键终局从当前局面起跑，手数必须带上，否则前两轮免疫会重新生效
-      movesPlayed:gameHistory.length,
+      movesPlayed:movesPlayedNow(),
       aiConfigs:cfgArg
     });
     board=r.board;
@@ -4912,7 +4920,7 @@ async function triggerAI(){
       capMode:capMode,
       capStyle:capStyle,
       winCondition:winCondition,
-      movesPlayed:gameHistory.length,
+      movesPlayed:movesPlayedNow(),
       seed:rndSeed
     });
     elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
@@ -5164,7 +5172,7 @@ async function replayAiMove(move){
       capMode:capMode,
       capStyle:capStyle,
       winCondition:winCondition,
-      movesPlayed:gameHistory.length,
+      movesPlayed:movesPlayedNow(),
       seed:rndSeed
     });
     elim=await processClick(board,size,x,y,curPlayer,null,COLORS[curPlayer],result);
@@ -5314,7 +5322,7 @@ async function localClick(x,y,seedOverride){
         capMode:capMode,
         capStyle:capStyle,
         winCondition:winCondition,
-        movesPlayed:gameHistory.length,
+        movesPlayed:movesPlayedNow(),
         seed:rndSeed
       });
       elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
@@ -5376,7 +5384,7 @@ async function localClick(x,y,seedOverride){
       capMode:capMode,
       capStyle:capStyle,
       winCondition:winCondition,
-      movesPlayed:gameHistory.length,
+      movesPlayed:movesPlayedNow(),
       seed:rndSeed
     });
     elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
@@ -7024,7 +7032,8 @@ const HINTS = {
       '<li><strong>棋子数碾压</strong>：某人的棋子数 ≥ 其余所有人棋子数之和，当场判他赢</li>'+
       '<li><strong>点数碾压</strong>：某人的点数 ≥ 其余所有人点数之和，当场判他赢</li>'+
       '</ul>'+
-      '<p>两种「碾压」判定都需要<strong>至少 3 人在场</strong>才有意义 —— 两个人时「其余人之和」就是对方的量，容易误解，所以 2 人局只提供「只剩一人」。</p>'
+      '<p>两种「碾压」判定都需要<strong>至少 3 人在场</strong>才有意义 —— 两个人时「其余人之和」就是对方的量，容易误解，所以 2 人局只提供「只剩一人」。</p>'+
+      '<p><strong>前两轮不判碾压</strong>：每人各走一手算一轮，N 人局的前 2N 手只按「只剩一人」结算。开局第一手就可能连锁爆炸，让先手一下子多过其余人之和 —— 那是开局运气，不是实力差距。</p>'
   },
   'cap-mode': {
     title: '爆炸阈值是什么',
