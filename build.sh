@@ -646,15 +646,16 @@ if [ "$LINUX" = true ]; then
   fi
 
   # Tauri 拿 productName（这里含中文）当 Package 字段，dpkg 要求包名以字母或数字
-  # 开头，原样打包会直接安装失败。解包重写 control 再压回去。
+  # 开头，原样打包会直接安装失败。desktop 文件名与 AppStream 元数据也在同一步补齐，
+  # 逻辑放在 tauri/patch_linux_deb.sh，与 CI 共用，避免本地产物和 CI 产物分叉。
   _deb_tmp=$(mktemp -d)
   dpkg-deb -R "$DEB_SRC" "$_deb_tmp"
-  sed -i 's/^Package: .*/Package: chain-chess/' "$_deb_tmp/DEBIAN/control"
   if ! _is_gui "$_deb_tmp/usr/bin/chain-chess"; then
     echo "  ⚠️  deb 里的主程序不是 GUI（Tauri 挑错了 bin），已替换为 GUI 产物"
     cp "$_gui_bin" "$_deb_tmp/usr/bin/chain-chess"
   fi
   _is_gui "$_deb_tmp/usr/bin/chain-chess" || { echo "❌ 错误: 替换后仍不是 GUI 产物"; exit 1; }
+  RELEASE_DATE=$(date -u +%F) sh tauri/patch_linux_deb.sh "$_deb_tmp" "$VERSION"
   dpkg-deb -b "$_deb_tmp" "$DEB_OUTPUT" >/dev/null
   rm -rf "$_deb_tmp"
 
