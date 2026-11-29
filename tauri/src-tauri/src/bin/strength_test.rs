@@ -148,7 +148,7 @@ fn run_game(
             "algorithm": alg, "depth": d, "useMlEval": use_ml, "randomScale": 0,
         }));
     }
-    let r = simulate_to_end(board, sz, max_players, 0, vec![], bm, cm, CapStyle::OneTwo, WinCondition::Last, None, gc, false, ai_configs);
+    let r = simulate_to_end(board, sz, max_players, 0, vec![], bm, cm, CapStyle::OneTwo, WinCondition::Last, None, gc, 0, false, ai_configs);
     (r.winner, r.history.len())
 }
 

@@ -51,6 +51,9 @@ async fn process_move(
     cap_style: Option<CapStyle>,
     win_condition: Option<WinCondition>,
     seed: Option<u64>,
+    // 已经落下的手数（第一手落下前为 0）。前两轮不判碾压要靠它，
+    // 所以前端必须传 `gameHistory.length`；缺省当作「不保护」（旧调用方行为）。
+    moves_played: Option<u32>,
 ) -> Result<ProcessMoveResult, String> {
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut b = board.clone();
@@ -60,7 +63,7 @@ async fn process_move(
         let (eliminated, chain_count, killed_by, steps, exploded) =
             process_click_with_snapshots(&mut b, size, x, y, player, max_players, border_mode, cap_mode, cap_style, seed);
         // 胜负判定交给引擎：可能是「只剩一人」，也可能是棋子/点数碾压
-        let winner = check_win(&b, max_players, &eliminated, win_condition);
+        let winner = check_win(&b, max_players, &eliminated, win_condition, moves_played.unwrap_or(u32::MAX));
         let game_over = winner.is_some();
         ProcessMoveResult {
             board: b,
@@ -189,10 +192,12 @@ async fn simulate_to_end_cmd(
     win_condition: Option<WinCondition>,
     first_move_pos: Option<[usize; 2]>,
     game_count: u32,
+    // 开始模拟前已经落下的手数。漏传会让中局起跑的一键终局误免疫前两轮。
+    moves_played: Option<u32>,
     ai_configs: std::collections::HashMap<String, serde_json::Value>,
 ) -> Result<SimulateResult, String> {
     let result = tauri::async_runtime::spawn_blocking(move || {
-        simulate_to_end(board, size, max_players, cur_player, eliminated, border_mode, cap_mode.unwrap_or_default(), cap_style.unwrap_or_default(), win_condition.unwrap_or_default(), first_move_pos, game_count, true, ai_configs)
+        simulate_to_end(board, size, max_players, cur_player, eliminated, border_mode, cap_mode.unwrap_or_default(), cap_style.unwrap_or_default(), win_condition.unwrap_or_default(), first_move_pos, game_count, moves_played.unwrap_or(0), true, ai_configs)
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?;
@@ -278,7 +283,7 @@ fn run_ai_bench_game(cfg: &AiBenchGameConfig, game_count: u32) -> AiBenchGameRes
         );
     }
     let t0 = Instant::now();
-    let r = simulate_to_end(board, sz, max_players, 0, Vec::new(), cfg.border_mode, cfg.cap_mode, CapStyle::OneTwo, WinCondition::Last, None, game_count, false, ai_configs);
+    let r = simulate_to_end(board, sz, max_players, 0, Vec::new(), cfg.border_mode, cfg.cap_mode, CapStyle::OneTwo, WinCondition::Last, None, game_count, 0, false, ai_configs);
     AiBenchGameResult {
         elapsed_ms: t0.elapsed().as_secs_f64() * 1000.0,
         steps: r.history.len(),
@@ -1790,7 +1795,7 @@ mod tests {
                 for p in 0..max_players {
                     cfg.insert(p.to_string(), serde_json::json!({"algorithm": "strategy", "depth": 1, "useMlEval": true}));
                 }
-                let r = simulate_to_end(b.clone(), sz, max_players, 0, vec![], bm, cm, CapStyle::OneTwo, WinCondition::Last, None, 0, false, cfg);
+                let r = simulate_to_end(b.clone(), sz, max_players, 0, vec![], bm, cm, CapStyle::OneTwo, WinCondition::Last, None, 0, 0, false, cfg);
                 assert!(!r.history.is_empty(), "{bm:?}×{cm:?}: sim should produce history");
             }
         }

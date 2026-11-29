@@ -264,7 +264,7 @@ fn test_rect_full_game_runs_to_end() {
     b[5][3] = Cell { owner: Some(1), count: 3, th: None, blocked: false };
     let res = simulate_to_end(
         b, 7, 2, 0, vec![], BorderMode::Default, CapMode::Cap4,
-        CapStyle::OneTwo, WinCondition::Last, None, 10, false,
+        CapStyle::OneTwo, WinCondition::Last, None, 10, 0, false,
         std::collections::HashMap::new(),
     );
     assert_eq!(res.board.len(), 7);

@@ -47,6 +47,9 @@ mod wasm_exports {
         win_condition: Option<WinCondition>,
         #[serde(default)]
         seed: Option<u64>,
+        /// 已落下的手数。缺省当作「不保护」，与 Tauri 端一致。
+        #[serde(default)]
+        moves_played: Option<u32>,
     }
 
     #[derive(Deserialize)]
@@ -87,6 +90,9 @@ mod wasm_exports {
         win_condition: Option<WinCondition>,
         first_move_pos: Option<[usize; 2]>,
         game_count: u32,
+        /// 开始模拟前已落下的手数。缺省 0，等同于从开局起跑。
+        #[serde(default)]
+        moves_played: Option<u32>,
         ai_configs: std::collections::HashMap<String, serde_json::Value>,
     }
 
@@ -134,7 +140,7 @@ mod wasm_exports {
         let (eliminated, chain_count, killed_by, steps, exploded) =
             process_click_with_snapshots(&mut b, r.size, r.x, r.y, r.player, r.max_players, r.border_mode, cap_mode, cap_style, r.seed);
         // 与 Tauri 端一致：胜负判定交给引擎（含棋子/点数碾压）
-        let winner = check_win(&b, r.max_players, &eliminated, win_condition);
+        let winner = check_win(&b, r.max_players, &eliminated, win_condition, r.moves_played.unwrap_or(u32::MAX));
         let game_over = winner.is_some();
         ok(&ProcessMoveResult { board: b, eliminated, killed_by, chain_count, game_over, winner, steps, exploded })
     }
@@ -171,7 +177,7 @@ mod wasm_exports {
         };
         let result = simulate_to_end(
             r.board, r.size, r.max_players, r.cur_player, r.eliminated,
-            r.border_mode, r.cap_mode.unwrap_or_default(), r.cap_style.unwrap_or_default(), r.win_condition.unwrap_or_default(), r.first_move_pos, r.game_count, true, r.ai_configs,
+            r.border_mode, r.cap_mode.unwrap_or_default(), r.cap_style.unwrap_or_default(), r.win_condition.unwrap_or_default(), r.first_move_pos, r.game_count, r.moves_played.unwrap_or(0), true, r.ai_configs,
         );
         ok(&result)
     }
@@ -249,7 +255,7 @@ mod wasm_exports {
             );
         }
         // 计时由 engine.js 用 performance.now() 完成（wasm32-unknown-unknown 无标准时钟）
-        let res = simulate_to_end(board, sz, max_players, 0, Vec::new(), r.border_mode, r.cap_mode, CapStyle::OneTwo, WinCondition::Last, None, r.game_count, false, ai_configs);
+        let res = simulate_to_end(board, sz, max_players, 0, Vec::new(), r.border_mode, r.cap_mode, CapStyle::OneTwo, WinCondition::Last, None, r.game_count, 0, false, ai_configs);
         ok(&BenchResult { elapsed_ms: 0.0, steps: res.history.len(), winner: res.winner })
     }
 
@@ -508,7 +514,7 @@ mod tests {
                 for p in 0..max_players {
                     cfg.insert(p.to_string(), serde_json::json!({"algorithm": "strategy", "depth": 1, "useMlEval": true}));
                 }
-                let r = simulate_to_end(b.clone(), sz, max_players, 0, vec![], bm, cm, CapStyle::OneTwo, WinCondition::Last, None, 0, false, cfg);
+                let r = simulate_to_end(b.clone(), sz, max_players, 0, vec![], bm, cm, CapStyle::OneTwo, WinCondition::Last, None, 0, 0, false, cfg);
                 assert!(!r.history.is_empty(), "{bm:?}×{cm:?}: sim should produce history");
                 assert!(r.winner.is_some() || !r.eliminated_order.is_empty(), "{bm:?}×{cm:?}: sim should conclude");
                 // mv 重放一致性

@@ -3422,6 +3422,8 @@ async function fastFinish(){
       winCondition:winCondition,
       firstMovePos:firstMovePos,
       gameCount:gameCount,
+      // 一键终局从当前局面起跑，手数必须带上，否则前两轮免疫会重新生效
+      movesPlayed:gameHistory.length,
       aiConfigs:cfgArg
     });
     board=r.board;
@@ -3564,6 +3566,7 @@ async function triggerAI(){
       capMode:capMode,
       capStyle:capStyle,
       winCondition:winCondition,
+      movesPlayed:gameHistory.length,
       seed:rndSeed
     });
     elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
@@ -3811,6 +3814,7 @@ async function replayAiMove(move){
       capMode:capMode,
       capStyle:capStyle,
       winCondition:winCondition,
+      movesPlayed:gameHistory.length,
       seed:rndSeed
     });
     elim=await processClick(board,size,x,y,curPlayer,null,COLORS[curPlayer],result);
@@ -3955,6 +3959,7 @@ async function localClick(x,y){
         capMode:capMode,
         capStyle:capStyle,
         winCondition:winCondition,
+        movesPlayed:gameHistory.length,
         seed:rndSeed
       });
       elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
@@ -4014,6 +4019,7 @@ async function localClick(x,y){
       capMode:capMode,
       capStyle:capStyle,
       winCondition:winCondition,
+      movesPlayed:gameHistory.length,
       seed:rndSeed
     });
     elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
@@ -6609,6 +6615,7 @@ async function rpGoTo(target, animate){
         capMode:_rp.capMode,
         capStyle:_rp.capStyle,
         winCondition:_rp.winCondition,
+        movesPlayed:_rp.step,
         seed:(mv.seed!==undefined&&mv.seed!==null)?mv.seed:undefined
       });
       if(token!==_rp.token)return;

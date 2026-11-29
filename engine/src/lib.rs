@@ -282,6 +282,9 @@ pub struct SimulateResult {
 /// 2. 每步后按 `win_condition` 判胜，而不是永远打到只剩一人；
 /// 3. 走步上限 / 全员无子可落时不再把残局当终局：按棋子数→点数选赢家并清空其他棋子，
 ///    结算与回放看到的最终局面必须只剩一种棋子。
+///
+/// `moves_played` 是**开始模拟前**已经落下的手数。模拟内部的每次判胜都要
+/// 加上它，否则从中局开始的一键终局会被误当成开局，白白多跑前两轮的免疫。
 #[allow(clippy::too_many_arguments)]
 pub fn simulate_to_end(
     board: GameBoard,
@@ -295,6 +298,7 @@ pub fn simulate_to_end(
     win_condition: WinCondition,
     first_move_pos: Option<[usize; 2]>,
     game_count: u32,
+    moves_played: u32,
     // 是否逐步骤算 ML 场面分：真对局要（结算曲线靠它），
     // 设备基准测试不要 —— 那是纯搜索耗时，混进模型推理会污染结果
     compute_rating: bool,
@@ -336,7 +340,8 @@ pub fn simulate_to_end(
             break;
         }
         // pieces / points 模式：与普通对局一样提前结束，其他棋子保留（规则如此）
-        if let Some(w) = check_win(&b, max_players, &elim, win_condition) {
+        // 手数要算上开始模拟前已经走过的部分，否则从中局起跑的终局会免疫前两轮
+        if let Some(w) = check_win(&b, max_players, &elim, win_condition, moves_played + history.len() as u32) {
             return SimulateResult {
                 board: b,
                 winner: Some(w),
@@ -1111,11 +1116,18 @@ pub fn nbrs_with_mode(board: &GameBoard, i: usize, j: usize, border_mode: Border
 /// 「只剩一人」直接看存活人数；「棋子/点数碾压」要求**唯一**最大者，
 /// 且最大者的量 ≥ 其余所有在场玩家之和，并且至少 3 人在场 ——
 /// 两人局里「其余人之和」就等于对手的量，碾压判定没有意义（用户也这么要求）。
+///
+/// `moves_played` 是**已经落下**的手数（第一手落下前为 0）。前两轮不判碾压：
+/// 开局第一手就可能连锁爆炸，让先手瞬间「多过其余人之和」，那是开局运气
+/// 而不是实力差距。轮次口径是「每人各走一手 = 1 轮」，即未走满
+/// `max_players * 2` 手时不判碾压。用开局人数而非当前在场人数，是为了让
+/// 保护期固定可预测 —— 否则中途淘汰会中途缩短保护期。
 pub fn check_win(
     board: &GameBoard,
     max_players: usize,
     eliminated: &[usize],
     cond: WinCondition,
+    moves_played: u32,
 ) -> Option<usize> {
     let alive: Vec<usize> = (0..max_players)
         .filter(|p| !eliminated.contains(p) && has_pieces(board, *p))
@@ -1131,6 +1143,10 @@ pub fn check_win(
         }
     }
     if cond == WinCondition::Last || alive.len() < 3 {
+        return None;
+    }
+    // 前两轮保护：只在「碾压」分支生效，「只剩一人」已在上面返回。
+    if moves_played < (max_players as u32).saturating_mul(2) {
         return None;
     }
     let count_points = cond == WinCondition::Points;
@@ -2835,6 +2851,9 @@ pub fn find_best_move_by_alg(
 mod tests {
     use super::*;
 
+    /// 「早已过了前两轮」的手数：让前两轮免疫不插手，只测碾压规则本身。
+    const LATE: u32 = u32::MAX;
+
     fn empty(rows: usize, cols: usize) -> GameBoard {
         vec![vec![Cell { owner: None, count: 0, th: None, blocked: false }; cols]; rows]
     }
@@ -2948,27 +2967,61 @@ mod tests {
         put(&mut b, 6, 0, 1, 1);
         put(&mut b, 6, 1, 2, 1);
         // Last：都还活着，没结束
-        assert_eq!(check_win(&b, 3, &[], WinCondition::Last), None);
+        assert_eq!(check_win(&b, 3, &[], WinCondition::Last, LATE), None);
         // Pieces：6 >= 1+1，0 号赢
-        assert_eq!(check_win(&b, 3, &[], WinCondition::Pieces), Some(0));
+        assert_eq!(check_win(&b, 3, &[], WinCondition::Pieces, LATE), Some(0));
         // Points：点数 6 >= 1+1，也是 0 号
-        assert_eq!(check_win(&b, 3, &[], WinCondition::Points), Some(0));
+        assert_eq!(check_win(&b, 3, &[], WinCondition::Points, LATE), Some(0));
 
         // 碾压不成立时不该判赢：3 人各 2 子
         let mut c = empty(7, 7);
         for i in 0..6 { put(&mut c, 0, i, i / 2, 1); }
-        assert_eq!(check_win(&c, 3, &[], WinCondition::Pieces), None);
+        assert_eq!(check_win(&c, 3, &[], WinCondition::Pieces, LATE), None);
 
         // 两人局：碾压判定不生效（用户要求剩下的人必须 >1）
         let mut d = empty(5, 5);
         for y in 0..4 { put(&mut d, 0, y, 0, 1); }
         put(&mut d, 4, 0, 1, 1);
-        assert_eq!(check_win(&d, 2, &[], WinCondition::Pieces), None);
+        assert_eq!(check_win(&d, 2, &[], WinCondition::Pieces, LATE), None);
 
         // 只剩一人：任何判定下都结束（其他人都被淘汰了）
         let mut e = empty(5, 5);
         put(&mut e, 0, 0, 0, 1);
-        assert_eq!(check_win(&e, 3, &[1, 2], WinCondition::Pieces), Some(0));
+        assert_eq!(check_win(&e, 3, &[1, 2], WinCondition::Pieces, 0), Some(0));
+    }
+
+    /// 前两轮不判碾压，只剩一人例外。
+    ///
+    /// 场景：4 人局第一手就连锁爆炸，先手 5 子、其余各 1 子 ——
+    /// 「5 >= 3」在旧规则下当场判胜，但那只是开局运气。
+    /// 每人各走一手 = 1 轮，所以前 8 手（2 轮）免疫。
+    #[test]
+    fn early_rounds_block_margin_win() {
+        let mut b = empty(7, 7);
+        for y in 0..5 { put(&mut b, 0, y, 0, 1); }
+        put(&mut b, 6, 0, 1, 1);
+        put(&mut b, 6, 1, 2, 1);
+        put(&mut b, 6, 2, 3, 1);
+
+        // 4 人局，前 8 手：碾压不生效
+        for moves in 0..8u32 {
+            assert_eq!(
+                check_win(&b, 4, &[], WinCondition::Pieces, moves),
+                None,
+                "第 {} 手（< 8）：不该判碾赢", moves
+            );
+            assert_eq!(check_win(&b, 4, &[], WinCondition::Points, moves), None);
+        }
+        // 第 9 手（moves_played = 8）起恢复碾压
+        assert_eq!(check_win(&b, 4, &[], WinCondition::Pieces, 8), Some(0));
+        assert_eq!(check_win(&b, 4, &[], WinCondition::Points, 8), Some(0));
+
+        // 只剩一人时不受前两轮限制：其他三人都淘汰，第一手也判胜
+        assert_eq!(check_win(&b, 4, &[1, 2, 3], WinCondition::Pieces, 0), Some(0));
+        assert_eq!(check_win(&b, 4, &[1, 2, 3], WinCondition::Last, 0), Some(0));
+
+        // Last 判定本来就不看碾压，前两轮行为不变
+        assert_eq!(check_win(&b, 4, &[], WinCondition::Last, 0), None);
     }
 
     /// 开局第一手落下时场上只有一个人有棋子，但其他人只是还没落子。
@@ -2980,7 +3033,7 @@ mod tests {
                 let mut b = empty(7, 7);
                 put(&mut b, 3, 3, 0, 3);   // 0 号首子
                 assert_eq!(
-                    check_win(&b, max_players, &[], cond),
+                    check_win(&b, max_players, &[], cond, LATE),
                     None,
                     "{:?} / {} 人局：第一颗子落地不该判胜",
                     cond, max_players
@@ -2997,10 +3050,10 @@ mod tests {
         put(&mut b, 0, 0, 0, 2);
         put(&mut b, 0, 1, 0, 1);
         // 1 号被淘汰（棋子已归零），2、3 号还没落首子
-        assert_eq!(check_win(&b, 4, &[1], WinCondition::Last), None);
-        assert_eq!(check_win(&b, 4, &[1], WinCondition::Pieces), None);
+        assert_eq!(check_win(&b, 4, &[1], WinCondition::Last, LATE), None);
+        assert_eq!(check_win(&b, 4, &[1], WinCondition::Pieces, LATE), None);
         // 真终局：其余三人都被淘汰，只剩 0 号
-        assert_eq!(check_win(&b, 4, &[1, 2, 3], WinCondition::Last), Some(0));
+        assert_eq!(check_win(&b, 4, &[1, 2, 3], WinCondition::Last, LATE), Some(0));
     }
 
     /// 一键终局也不能把「只有一个人落过子」当成已经打完。
@@ -3016,7 +3069,7 @@ mod tests {
         }
         let r = simulate_to_end(
             b, 7, 3, 0, vec![], BorderMode::Default, CapMode::Cap4,
-            CapStyle::OneTwo, WinCondition::Last, None, 0, false, cfg,
+            CapStyle::OneTwo, WinCondition::Last, None, 0, 0, false, cfg,
         );
         // 1、2 号必须也落了首子，而不是被判「0 号独存获胜」
         let owners: std::collections::HashSet<usize> = r.history.iter()
@@ -3127,7 +3180,7 @@ mod tests {
                     "algorithm": "strategy", "depth": 1, "useMlEval": false, "randomScale": 5,
                 }));
             }
-            let r = simulate_to_end(b.clone(), 5, 2, 0, vec![], bm, CapMode::Cap4, CapStyle::OneTwo, WinCondition::Last, None, 0, false, cfg);
+            let r = simulate_to_end(b.clone(), 5, 2, 0, vec![], bm, CapMode::Cap4, CapStyle::OneTwo, WinCondition::Last, None, 0, 0, false, cfg);
             assert!(!r.history.is_empty(), "{:?}：异形棋盘上应当能走棋", bm);
             let pieces: usize = r.board.iter().flatten().filter(|c| c.owner.is_some()).count();
             assert!(pieces <= r.board.iter().flatten().filter(|c| !c.blocked).count(),
