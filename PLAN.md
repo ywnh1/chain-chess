@@ -9,8 +9,8 @@
 | 0 | 基线检查 | 已完成 |
 | 1 | 前两轮禁止碾压判胜 | **已完成** |
 | 2–5 | UI（玻璃 / 滑条 / 弹窗 / 动效） | **已取消**（用户决定不改 UI） |
-| 6 | CI 警告清理 | **已完成** |
-| 7 | 总验收 | 部分完成：本地检查全绿，三平台 CI 待用户触发 |
+| 6 | CI 警告清理 | **已完成**（三个 workflow 零 annotation） |
+| 7 | 总验收 | **已完成**：本地全部检查绿；三平台 CI 均成功且无警告 |
 
 改动落地情况：
 
@@ -29,10 +29,21 @@
 **阶段 6**
 - 四个 action 升级：`checkout@v5` / `setup-node@v5` / `cache@v5` / `upload-artifact@v6`
   （实测各版本 `runs.using`：v5/v5/v5 为 `node24`，`upload-artifact@v5` 仍是 node20，须 v6 才是 node24）。
+  Android 还用到 `setup-java@v5`，实测也是 `node24`。
 - 新增 `tauri/patch_linux_deb.sh`，CI 与 `build.sh` 共用：Package 名 ASCII 化、
-  desktop 改名为 `chain-chess.desktop` 并补 `Categories`、写 AppStream 元数据、自带断言。
-- Linux workflow 装 `appstream`，AppImage 组装后跑 `appstreamcli validate-tree`，
+  desktop 改名为 `com.ywnh1.chainchess.desktop` 并补 `Categories`、
+  写 `usr/share/metainfo/com.ywnh1.chainchess.appdata.xml`、自带断言。
+- Linux workflow 装 `appstream`，AppImage 组装前先跑 `appstreamcli validate-tree --no-net`，
   错误与警告都算失败。
+- 实际踩了两个坑，都已修正并在仓库留下痕迹：
+  1. `appstreamcli --no-net validate-tree` 把 `--no-net` 当子命令，报 unknown command；
+     选项必须跟在子命令后面。
+  2. appimagetool 的硬规则是「appdata 文件名 = desktop 的 basename 换后缀」
+     （`src/appimagetool.c:1255-1268`）。只写 `com.ywnh1.chainchess.appdata.xml`
+     不够，desktop 也必须叫同名，否则它找不到就照样打 annotation。
+- 验证结果（run 46249270282 / 46249282324 / 46251104677）：三个 workflow 全部 success，
+  ANNOTATIONS 段为空。appimagetool 日志：`AppStream upstream metadata found in
+  usr/share/metainfo/com.ywnh1.chainchess.appdata.xml` → 自校验 → `Success`。
 
 以下是原始规划留档。
 
