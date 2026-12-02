@@ -267,6 +267,21 @@ do_commit() {
   fi
 
   # 2) 主仓库：只提交本次实际同步过的版本号文件，不裹挟其他改动
+
+  # 版本号源头与手写 changelog 不由 sync_one 改写，因此不在 SYNCED_FILES 里。
+  # 漏掉它们会让 commit 里的版本号仍是旧值：CI 按旧版本出包，产物名与
+  # update.json / download.html 的直链对不上（v4.1.3 首次发版踩过）。
+  # 只在这三者确实有改动时才纳入，避免无谓重复。
+  for _extra in tauri/src-tauri/tauri.conf.json tauri/public/app.js docs/app.js; do
+    if [ -f "$_extra" ] && [ -n "$(git status --porcelain -- "$_extra" 2>/dev/null)" ]; then
+      case " $SYNCED_FILES " in
+        *" $_extra "*) ;;
+        *) SYNCED_FILES="$SYNCED_FILES $_extra"
+           echo "  ℹ️  纳入版本提交（不在同步范围）: $_extra" ;;
+      esac
+    fi
+  done
+
   if [ -n "$SYNCED_FILES" ] && [ -d ".git" ]; then
     # SYNCED_FILES 里可能混着被 .gitignore 忽略的路径
     # （docs/pkg-node/package.json、gen/android/app/tauri.properties）。
