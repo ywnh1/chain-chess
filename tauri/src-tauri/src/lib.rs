@@ -759,9 +759,9 @@ async fn rate_board(
 ) -> Result<Vec<i32>, String> {
     let res = tauri::async_runtime::spawn_blocking(move || {
         let cm = cap_mode.unwrap_or_default();
-        (0..max_players)
-            .map(|p| eval_board_ml(&board, p, 0, border_mode, cm, 0))
-            .collect::<Vec<i32>>()
+        // rating_of 内部把「棋盘上没棋子的玩家」定为 0（已淘汰），
+        // 别在这里自己 map eval_board_ml —— 那会给死亡玩家算出一个负的大数。
+        rating_of(&board, max_players, border_mode, cm)
     })
     .await
     .map_err(|e| format!("Task failed: {}", e))?;

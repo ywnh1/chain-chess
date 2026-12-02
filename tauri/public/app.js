@@ -2223,6 +2223,7 @@ function lanBeginGame(cfg){
   maxChainOverall = {player:null, length:0};
   _colorNames = {};
   for(let i = 0; i < maxPlayers; i++) _colorNames[i] = (cfg.names && cfg.names[i]) || ('玩家' + (i + 1));
+  resetGameClock();   // 联机开局：本局用时归零
   recordHistory();
   renderBoard(true);
   show('game');
@@ -3037,6 +3038,44 @@ function clearHistory(){
     alert('清空历史失败');
   });
 }
+/* ═══ 本局用时 ═══
+ * 只累计「真正在打」的时间：暂停、退出对局、应用被杀掉期间都不算。
+ * 做法是累计活跃毫秒（_clockAccMs）+ 当前段起点（_clockSegStart），
+ * 而不是记一个绝对开局时间戳再减去暂停 —— 后者在重启后无法区分
+ * 「退出期间」和「游玩期间」。存档只写累计值，读回来重新开始计时，
+ * 于是退出那一刻到重新进入之间的墙钟时间天然被排除在外。
+ */
+let _clockAccMs = 0;        // 已累计的活跃毫秒
+let _clockSegStart = null;  // 当前段起点；null 表示停表
+function clockNowMs(){ return _clockAccMs + (_clockSegStart ? (Date.now() - _clockSegStart) : 0); }
+function resetGameClock(){ _clockAccMs = 0; _clockSegStart = Date.now(); }
+function pauseGameClock(){ if(_clockSegStart !== null){ _clockAccMs += Date.now() - _clockSegStart; _clockSegStart = null; } }
+function resumeGameClock(){ if(_clockSegStart === null) _clockSegStart = Date.now(); }
+/// 冻结并返回本局用时（毫秒）。结算后时钟不再走，避免刷新结算页时数字还在涨。
+function freezeGameClock(){ pauseGameClock(); return _clockAccMs; }
+/// 从存档恢复：只恢复累计值，从现在重新开始计时
+function restoreGameClock(ms){ _clockAccMs = Math.max(0, ms | 0); _clockSegStart = Date.now(); }
+/// 毫秒 → 「1 小时 02 分 03 秒」/「12 分 03 秒」/「43 秒」
+function formatDuration(ms){
+  let total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600); total -= h * 3600;
+  const m = Math.floor(total / 60); const sec = total - m * 60;
+  const pad = function(n){ return n < 10 ? '0' + n : '' + n; };
+  if(h > 0) return h + ' 小时 ' + pad(m) + ' 分 ' + pad(sec) + ' 秒';
+  if(m > 0) return m + ' 分 ' + pad(sec) + ' 秒';
+  return sec + ' 秒';
+}
+
+/// 往结算/暂停面板里插一行「本局用时」。两处外观一致，抽出来避免各写一份。
+function appendDurationLine(container, ms){
+  if(!container) return;
+  const line = document.createElement('div');
+  line.className = 'game-duration-line';
+  line.style.cssText = 'text-align:center;font-size:.82rem;color:var(--dim);margin:0 0 8px 0';
+  line.textContent = '本局用时 ' + formatDuration(ms);
+  container.appendChild(line);
+}
+
 // 格式化时间为 YYYY/MM/DD HH:mm:ss
 function formatTime(d){
   let y=d.getFullYear(),m=d.getMonth()+1,dd=d.getDate();
@@ -3201,6 +3240,8 @@ async function saveUnfinishedGameHistory(){
   const _aiAlgorithm = aiAlgorithm || "";
   const _aiDepth = aiDepth || 0;
   const _colorNames = window._colorNames || COLOR_NAMES;
+  // 本局已用时间。此刻就把时钟冻结，退出期间的墙钟一律不算进本局。
+  const _elapsedMs = Math.round(freezeGameClock());
   // 先同步保存当前游戏状态（确保 exitGame 等后续清理前已保存）
   saveCurrentGameState();
   // 再检查存活人数（保持与原代码一致的顺序）
@@ -3245,6 +3286,7 @@ async function saveUnfinishedGameHistory(){
     aiCount: _aiPlayers.length,
     undoStack: [],
     savedHistory: fullHistory.length > 0 ? compactHistory(fullHistory, _maxPlayers) : null,
+    elapsedMs: _elapsedMs,
   };
   const stateJson = JSON.stringify(state);
   const compact = fullHistory.length > 0 ? compactHistory(fullHistory, _maxPlayers) : {};
@@ -3328,6 +3370,8 @@ function loadGameFromState(saved){
   isPaused = false;
   aiThinking = false;
   gameCount = (saved.gameCount || 0) + 1;
+  // 本局用时接着上次的累计值走，退出期间的墙钟时间不算进去
+  restoreGameClock(saved.elapsedMs || 0);
   aiAlgorithm = saved.aiAlgorithm || "";
   aiDepth = saved.aiDepth || 0;
   borderMode = saved.borderMode || "default";
@@ -3411,6 +3455,9 @@ function saveCurrentGameState(historyOverride){
     undoStack: [],
     // 保存回合历史（紧凑格式，用于图表渲染）
     savedHistory: hist.length > 0 ? compactHistory(hist, maxPlayers) : null,
+    // 本局已用时间（累计活跃毫秒）。恢复时从这里接着走，
+    // 而不是记绝对开局时间戳 —— 那样退出期间的墙钟会被算进本局。
+    elapsedMs: Math.round(clockNowMs()),
   };
   const json = JSON.stringify(state);
   tauriInvoke('save_game_state', {stateJson: json}).catch(e => logWarn('Save game state failed:', e));
@@ -3436,9 +3483,15 @@ let _unfinishedHistorySaved = false;
 function setupAutoSave(){
   if(typeof document !== 'undefined'){
     document.addEventListener('visibilitychange', function(){
-      if(document.hidden && !gameOver && gameMode && !_unfinishedHistorySaved){
-        _unfinishedHistorySaved = true;
-        saveUnfinishedGameHistory();
+      if(document.hidden){
+        // 切到后台/锁屏：停表。回来时再接着走，这段时间不该算进本局。
+        pauseGameClock();
+        if(!gameOver && gameMode && !_unfinishedHistorySaved){
+          _unfinishedHistorySaved = true;
+          saveUnfinishedGameHistory();
+        }
+      }else if(!isPaused && !gameOver && gameMode){
+        resumeGameClock();
       }
     });
     window.addEventListener('beforeunload', function(){
@@ -3957,6 +4010,11 @@ function findBestMoves(history, playerCount){
     for(let p = 0; p < playerCount; p++){
       // 缺失的评分（null）不参与比较：把 null 当 0 会算出一手虚假的「最佳一步」
       if(typeof a[p] !== 'number' || typeof b[p] !== 'number') continue;
+      // 淘汰玩家没有「最佳一步」：老记录里他的分数会从负值往上爬，
+      // 那点正增长会被误当成高光时刻。棋盘上没子就跳过。
+      const snapB = history[i] && history[i].snapshot;
+      const dB = snapB && snapB[String(p)];
+      if(dB && dB.pieces === 0) continue;
       const d = b[p] - a[p];
       if(d <= 0) continue;
       if(!best[p] || d > best[p].delta){
@@ -5014,6 +5072,8 @@ function togglePause(){
   if(gameOver)return;
   if(gameMode==='lan'){showMsg('局域网对局不能暂停','');return;}
   isPaused=!isPaused;
+  // 暂停期间不计入本局用时；继续时从此刻接着走
+  if(isPaused)pauseGameClock(); else resumeGameClock();
   let btn=document.getElementById('pauseBtn');
   if(isPaused){
     btn.textContent='▶ 继续';
@@ -5061,6 +5121,8 @@ async function showPauseOverlay(){
   let rankTitle=document.createElement('h4');
   rankTitle.style.cssText='margin:0 0 6px 0;font-size:.85rem;color:var(--text);text-align:center';
   rankTitle.textContent='当前排名';
+  // 暂停时用当前累计值（时钟已在此刻停表）
+  appendDurationLine(statsGrid, clockNowMs());
   statsGrid.appendChild(rankTitle);
   renderRankingList(statsGrid, board, maxPlayers, eliminatedPlayers, _colorNames||COLOR_NAMES, aiConfigs, null, chainStats, fullHistory, null, null, curPlayer, null, eliminationRounds, null);
   // 图表区域
@@ -5224,6 +5286,7 @@ function hidePauseOverlay(){
 }
 function resumeGame(){
   isPaused=false;
+  resumeGameClock();   // 暂停期间的时间不算进本局
   document.getElementById('pauseBtn').textContent='暂停';
   hidePauseOverlay();
   updateUndoBtn();
@@ -5507,25 +5570,30 @@ function getPlayerTypeLabel(p){
 function buildEliminationSeq(eliminatedSet, rounds){
   var seq=new Map();
   var n=0;
+  // rounds 有两种形态，别再只认嵌套的那种：
+  //  - 数组的数组：结算页的 eliminationRounds，每轮一组
+  //  - 扁平数字数组：历史记录里的 eliminatedOrder（保存时 [].concat 摊平了）
+  // 旧实现只处理嵌套形态，扁平数组的每个元素都是数字、过不了
+  // Array.isArray(grp) 那道判断，于是整段被跳过，淘汰玩家只好退回
+  // 「Set 插入顺序」排序 —— 历史详情页的排名错乱就出在这里。
+  // 逐元素判断，顺便容忍两种形态混着出现（老记录可能带 null）。
+  function pushId(id){
+    if(id===undefined||id===null)return;
+    if(seq.has(id))return;   // 同一人重复出现只认第一次
+    seq.set(id,n++);
+  }
   if(Array.isArray(rounds)){
     for(var r=0;r<rounds.length;r++){
-      var grp=rounds[r];
-      if(!Array.isArray(grp))continue;
-      for(var k=0;k<grp.length;k++){
-        var pid=grp[k];
-        if(seq.has(pid))continue;   // 同一人重复出现只认第一次
-        seq.set(pid,n++);
-      }
+      var item=rounds[r];
+      if(Array.isArray(item)){ for(var k=0;k<item.length;k++)pushId(item[k]); }
+      else pushId(item);
     }
   }
   if(eliminatedSet&&typeof eliminatedSet.forEach==='function'){
-    eliminatedSet.forEach(function(pid){
-      if(!seq.has(pid))seq.set(pid,n++);
-    });
+    eliminatedSet.forEach(pushId);
   }
   return seq;
 }
-
 function renderRankingList(container, boardState, playerCnt, eliminatedSet, colorNames, aiCfgMap, winnerP, chainStatsMap, fullHistory, playerDataOverride, playerTypesOverride, currentPlayerIdx, killerMap, elimRounds, bestMoves){
   // bestMoves 缺省时从 fullHistory 现算：卡片上的「最佳一步」就是本局该玩家评分涨得最多的那一手
   if(bestMoves===undefined||bestMoves===null){
@@ -5903,13 +5971,24 @@ function drawLineChart(canvas,history,colorNames,colors,valueKey){
 
 /// 场面评分折线：每人不一条线，y 轴可正可负（评分是相对值）。
 /// 不和 drawLineChart 合并 —— 那个按「非负累加量」画，负分会被截到 0。
+/// 把历史里每一步的评分数组取出来，淘汰玩家（快照 pieces 为 0）一律归 0。
+/// 引擎现在算分时就给 0，但老记录里存的是「全部对手棋子都算威胁」得到的
+/// 负大数，直接画会凭空掉到谷底。归一后新旧记录表现一致。
+function zeroDeadRatingPoints(history){
+  const out=[];
+  for(let i=0;i<history.length;i++){
+    const r=history[i]&&history[i].rating;
+    const snap=history[i]&&history[i].snapshot;
+    out.push(Array.isArray(r)?r.map(function(v,p){
+      const d=snap&&snap[String(p)];
+      return (d&&d.pieces===0)?0:v;
+    }):null);
+  }
+  return out;
+}
 function drawRatingChart(canvas, history, colorNames, colors){
   if(!canvas) return;
-  const pts = [];
-  for(let i=0;i<history.length;i++){
-    const r = history[i] && history[i].rating;
-    pts.push(Array.isArray(r) ? r : null);
-  }
+  const pts = zeroDeadRatingPoints(history);
   // 只统计真实数字：缺失步的 null 不能当成 0 参与坐标轴（否则曲线被压扁）
   const valid = pts.filter(function(a){ return Array.isArray(a) && a.some(function(v){ return typeof v === 'number'; }); });
   if(valid.length < 2) return;
@@ -6126,6 +6205,7 @@ function replayGame(){
     maxChainOverall={player:null,length:0};
     _liveRating=null;
     gameCount=(gameCount||0)+1;
+    resetGameClock();   // 再来一局同样是新局
     recordHistory();
     renderBoard(true);
     show('game');
@@ -6149,6 +6229,7 @@ function replayGame(){
     chainStats={};
     maxChainOverall={player:null,length:0};
     _liveRating=null;
+    resetGameClock();   // 再来一局同样是新局
     recordHistory();
     renderBoard(true);
     show('game');
@@ -6177,6 +6258,7 @@ function replayGame(){
     maxChainOverall={player:null,length:0};
     _liveRating=null;
     gameCount=(gameCount||0)+1;
+    resetGameClock();   // 再来一局同样是新局
     recordHistory();
     renderBoard(true);
     show('game');
@@ -6247,6 +6329,8 @@ async function showSettlement(winner,colorNames,history){
   let rankTitle=document.createElement('h4');
   rankTitle.style.cssText='margin:0 0 6px 0;font-size:.85rem;color:var(--text);text-align:center';
   rankTitle.textContent='最终排名';
+  // 结算那一刻冻结本局用时，之后再进结算页数字也不会继续涨
+  appendDurationLine(inner, freezeGameClock());
   inner.appendChild(rankTitle);
   renderRankingList(inner, board, maxPlayers, eliminatedPlayers, colorNames||_colorNames||COLOR_NAMES, aiConfigs, winner, chainStats, fullHistory, null, null, null, null, eliminationRounds, null);
   renderGameCharts(inner, fullHistory, {
@@ -7602,6 +7686,7 @@ function startLocalFromSetup(sz,cnt){
     colorNames[i]=cfg.name||('玩家'+(i+1));
   }
   _colorNames=colorNames;
+  resetGameClock();   // 新局：本局用时归零
   recordHistory();
   renderBoard(true);
   show('game');
@@ -7651,6 +7736,7 @@ function startAIFromSetup(sz,cnt){
   if(humanIdx<0)humanIdx=0;
   _colorNames=colorNames;
   selectedPlayerColor=humanIdx;
+  resetGameClock();   // 新局：本局用时归零
   recordHistory();
   renderBoard(true);
   show('game');
@@ -7696,6 +7782,7 @@ function startEveFromSetup(sz,cnt){
     aiConfigs[i]={algorithm:cfg.type,depth:cfg.depth,randomScale:cfg.randomScale??10,evalKind:evalKindOf(cfg),useMlEval:evalKindOf(cfg)==='ml'};
   }
   _colorNames=colorNames;
+  resetGameClock();   // 新局：本局用时归零
   recordHistory();
   renderBoard(true);
   show('game');

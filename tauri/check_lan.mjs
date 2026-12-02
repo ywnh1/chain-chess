@@ -45,7 +45,9 @@ const DEPS = ["getMaxPlayersByArea", "countOpenCells", "resolveRandomBorder",
               // localClick 落子后要按引擎胜负判定收局（碾压规则）
               "winnerFromEngine",
               // localClick 给 process_move 传已落手数（前两轮免疫碾压判胜）
-              "movesPlayedNow"];
+              "movesPlayedNow",
+              // 联机开局会重置本局用时
+              "resetGameClock"];
 
 /* triggerAI 定义在 LAN 模块之外，单独抽出来注入（它依赖 lanSendMove / lanRole，
  * 所以必须排在 LAN 模块之后）。 */
@@ -398,6 +400,8 @@ function makeSandbox(role, peerId = null, port = 43210) {
     // IPv6 开关：默认关。测试通过 __env 控制。
     let appSettings={ipv6Lan:false};
     let playerBarMetric='ml';
+    // 本局用时（resetGameClock 依赖这两个变量，沙箱里给初值即可）
+    let _clockAccMs=0, _clockSegStart=null;
     const saveSettings=()=>{};
     // 4.1.0 起 localClick 会带上这两项；沙箱里给默认值即可
     let capStyle='one-two', winCondition='last';

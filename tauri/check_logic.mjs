@@ -109,6 +109,58 @@ function grab(startMarker, endMarker) {
   if (api.getCustomBoards()[0].name.length > 12) errs.push("名字应截到 12 字以内");
 }
 
+/* ═══════ 1.4 本局用时 ═══════ */
+{
+  const src = grab("let _clockAccMs = 0;", "// 格式化时间为 YYYY/MM/DD HH:mm:ss");
+  let fakeNow = 1000;
+  const api = new Function("Date", src +
+    "; return {resetGameClock,pauseGameClock,resumeGameClock,clockNowMs,formatDuration,freezeGameClock};"
+  )({ now: () => fakeNow });
+
+  api.resetGameClock();                       // 从 1000 起表
+  fakeNow = 6000;                              // 走 5 秒
+  if (api.clockNowMs() !== 5000) errs.push("用时：计时 5 秒应得 5000ms");
+  api.pauseGameClock();                        // 暂停
+  const frozen = api.clockNowMs();
+  fakeNow = 60000;                             // 暂停期间过了 54 秒
+  if (api.clockNowMs() !== frozen) errs.push("用时：暂停期间时钟不该走");
+  api.resumeGameClock();                       // 继续
+  fakeNow = 63000;                             // 再走 3 秒
+  if (api.clockNowMs() !== 8000) errs.push("用时：继续后应累加而非重置，实际 " + api.clockNowMs());
+  // 冻结后再调用返回同一个值，不会因为再次 freeze 翻倍
+  const f1 = api.freezeGameClock();
+  const f2 = api.freezeGameClock();
+  if (f1 !== f2 || f1 !== 8000) errs.push("用时：冻结应幂等，实际 " + f1 + "/" + f2);
+  // 显示格式
+  if (api.formatDuration(8000) !== "8 秒") errs.push("用时格式：8 秒，实际 " + api.formatDuration(8000));
+  if (api.formatDuration(65000) !== "1 分 05 秒") errs.push("用时格式：1 分 05 秒，实际 " + api.formatDuration(65000));
+  if (api.formatDuration(3730000) !== "1 小时 02 分 10 秒") errs.push("用时格式：小时级，实际 " + api.formatDuration(3730000));
+}
+
+/* ═══════ 1.5 评分归一：淘汰玩家归 0 ═══════ */
+{
+  const fn = grab("function zeroDeadRatingPoints(", "function drawRatingChart(");
+  const zeroDead = new Function(fn + "; return zeroDeadRatingPoints;")();
+
+  // 1 号在第二步被清空；他的评分从 -500 一路往上爬
+  const hist = [
+    { snapshot: { "0": { pieces: 3, points: 4 }, "1": { pieces: 2, points: 2 } }, rating: [10, -5] },
+    { snapshot: { "0": { pieces: 5, points: 6 }, "1": { pieces: 0, points: 0 } }, rating: [20, -500] },
+    { snapshot: { "0": { pieces: 6, points: 8 }, "1": { pieces: 0, points: 0 } }, rating: [30, -450] },
+  ];
+  const pts = zeroDead(hist);
+  if (JSON.stringify(pts[0]) !== JSON.stringify([10, -5]))
+    errs.push("评分归一：还活着的玩家不该被改动");
+  if (pts[1][1] !== 0 || pts[2][1] !== 0)
+    errs.push("评分归一：淘汰玩家（pieces=0）的评分必须强制为 0");
+  if (pts[1][0] !== 20)
+    errs.push("评分归一：在场的玩家分数要原样保留");
+  // 缺评分/缺快照的步保持 null，不能凭空造出 0 点
+  const sparse = [{ snapshot: { "0": { pieces: 1, points: 1 } }, rating: null }];
+  if (zeroDead(sparse)[0] !== null)
+    errs.push("评分归一：没有评分的步应保持 null");
+}
+
 /* ═══════ 2. 淘汰顺序 ═══════ */
 {
   const fn = grab("function buildEliminationSeq(", "function renderRankingList");
@@ -146,6 +198,19 @@ function grab(startMarker, endMarker) {
     errs.push("rounds 非数组时应退化为 Set 顺序");
   if (buildEliminationSeq(new Set([1]), [null, [1]]).get(1) !== 0)
     errs.push("轮次里含 null 时应跳过");
+
+  // ── 历史记录里的 eliminatedOrder 是扁平数组 ──
+  // 保存时写作 [].concat.apply([], eliminationRounds)，把逐轮数组摊平了。
+  // 旧实现只认「数组的数组」，扁平数组整个被跳过，淘汰玩家退回 Set 插入
+  // 顺序 → 历史详情页排名与结算页不一致。这条盯它别复发。
+  if (!eq(order(new Set([3, 1, 2]), [3, 1, 2]), [2, 1, 3]))
+    errs.push("扁平淘汰顺序（历史记录形态）：后淘汰的应排在前面");
+  // 扁平数组与 Set 插入顺序故意不同，确保真的用了记录而不是 Set
+  if (!eq(order(new Set([1, 2, 3]), [2, 3, 1]), [1, 3, 2]))
+    errs.push("扁平淘汰顺序：不应退化成 Set 插入顺序");
+  // 扁平与嵌套两种写法必须给出同一个排名（本次修复的核心等价性）
+  if (!eq(order(new Set([3, 1, 2]), [3, 1, 2]), order(new Set([3, 1, 2]), [[3], [1], [2]])))
+    errs.push("扁平淘汰顺序与逐轮淘汰顺序应得出相同排名");
 }
 
 /* ═══════ 4.1.0：最具价值的一步（ML 评分曲线上的最大正增长） ═══════ */

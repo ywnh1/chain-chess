@@ -120,9 +120,8 @@ mod wasm_exports {
             Err(e) => return err(&format!("参数解析失败: {}", e)),
         };
         let cm = r.cap_mode.unwrap_or_default();
-        let out: Vec<i32> = (0..r.max_players)
-            .map(|p| eval_board_ml(&r.board, p, 0, r.border_mode, cm, 0))
-            .collect();
+        // 与 Tauri 端一致：走 rating_of，死亡玩家（棋盘无子）固定为 0
+        let out = rating_of(&r.board, r.max_players, r.border_mode, cm);
         ok(&out)
     }
 

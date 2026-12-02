@@ -465,10 +465,16 @@ fn snapshot_of(b: &GameBoard, max_players: usize) -> std::collections::HashMap<S
 }
 
 
-/// 与前端 rate_board 同一算法：每位玩家的 ML 场面分
-fn rating_of(b: &GameBoard, max_players: usize, border_mode: BorderMode, cap_mode: CapMode) -> Vec<i32> {
+/// 每位玩家的 ML 场面分。与前端 `rate_board` 命令同一算法。
+///
+/// 已淘汰的玩家固定为 0：棋盘上没有他的棋子时算出来的必然是负的大数
+/// （全部对手棋子都计入 opp_score），曲线会一路掉到谷底，既不好看也没
+/// 意义——他早就出局了。淘汰在引擎里的定义就是「棋盘上不再有他的棋子」
+/// （见 process_click 的 before/after 差集），所以用 has_pieces 判断即可，
+/// 不需要再过一遍淘汰列表。开局未落子的玩家同样得 0（本来就没场面）。
+pub fn rating_of(b: &GameBoard, max_players: usize, border_mode: BorderMode, cap_mode: CapMode) -> Vec<i32> {
     (0..max_players)
-        .map(|p| eval_board_ml(b, p, 0, border_mode, cap_mode, 0))
+        .map(|p| if has_pieces(b, p) { eval_board_ml(b, p, 0, border_mode, cap_mode, 0) } else { 0 })
         .collect()
 }
 
@@ -3417,5 +3423,31 @@ mod rate_tests {
         for i in 0..2 { b[6][i] = Cell { owner: Some(1), count: 1, th: None, blocked: false }; }
         let mid = rate(&b);
         assert!(mid[0] > mid[1], "占优方评分应更高，实际 {:?}", mid);
+    }
+
+    /// 已淘汰的玩家分数固定为 0。
+    ///
+    /// eval_board_ml 对「一个子都没有」的玩家会把满盘对手棋子都算成威胁，
+    /// 得到一个负的大数。结算页的评分曲线因此会掉到谷底，看着像一次暴跌，
+    /// 其实人早就出局了，那里应该是一马平川的 0。
+    #[test]
+    fn eliminated_player_rates_zero() {
+        let mut b: GameBoard = vec![vec![Cell { owner: None, count: 0, th: None, blocked: false }; 7]; 7];
+        // 0 号占满左上，1 号早被清空（棋盘上无子），2 号占两格
+        for i in 0..4 { b[0][i] = Cell { owner: Some(0), count: 2, th: None, blocked: false }; }
+        b[6][0] = Cell { owner: Some(2), count: 1, th: None, blocked: false };
+        b[6][1] = Cell { owner: Some(2), count: 1, th: None, blocked: false };
+
+        let r = rating_of(&b, 3, BorderMode::Default, CapMode::Cap4);
+        assert_eq!(r.len(), 3);
+        assert_eq!(r[1], 0, "已淘汰的 1 号评分必须是 0，实际 {}", r[1]);
+        // 还在场上的人不该被这条规则误伤
+        assert_ne!(r[0], 0, "在场的 0 号不该是 0");
+        assert_ne!(r[2], 0, "在场的 2 号不该是 0");
+        // 淘汰前后对比：同一个人有子时非 0
+        let mut alive_only = b.clone();
+        alive_only[5][0] = Cell { owner: Some(1), count: 1, th: None, blocked: false };
+        let r2 = rating_of(&alive_only, 3, BorderMode::Default, CapMode::Cap4);
+        assert_ne!(r2[1], 0, "1 号还有子时不该是 0");
     }
 }
