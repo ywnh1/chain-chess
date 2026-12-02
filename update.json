@@ -1,8 +1,8 @@
 {
-  "version": "4.1.2",
-  "notes": "Fixed the game declaring a winner after the very first move, piece-count and point-count domination rules not taking effect, quick-finish leaving defeated pieces on the board with replay positions off, the position rating chart drawing only half the game, and history records being lost; AI evaluation gained lightweight points and piece-count options, and the best move now appears inside the player ranking card; the hint button is hidden during AI turns and the board no longer jumps when status text appears",
-  "notes_zh": "修复开局第一子落地就判胜负、碾压规则不生效、一键终局残留输家棋子与回放错位、评分曲线只画一半、历史记录丢失；AI 评估新增点数与棋子数两种轻量选项，最佳一步并入排名卡；轮 AI 时隐藏建议按钮，修复提示文字导致棋盘上下跳动",
-  "pub_date": "2026-11-24T00:00:00Z",
+  "version": "4.1.3",
+  "notes": "Fixed player ranking on history detail pages disagreeing with the result screen, and eliminated players no longer show a crashing position rating (now pinned to 0); the result screen and pause screen now show the play time of this game, excluding pauses, backgrounding and time away between sessions",
+  "notes_zh": "修复历史记录页玩家排名与结算页不一致、已淘汰玩家的局面评分掉到谷底（现固定为 0）；结算页与暂停页新增本局用时，暂停、切后台、退出继续都不计入",
+  "pub_date": "2026-12-02T00:00:00Z",
   "platforms": {
     "android": {
       "url": "https://ywnh1.free.leoi.org",
