@@ -1245,7 +1245,7 @@
 
       <div class="about-card">
         <h3>作弊（仅本地对局）</h3>
-        <p>对局页顶栏的「🛠 作弊」可以临时改局面，联机对局没有这个按钮。面板里先选玩家，再点操作：</p>
+        <p>先在「游戏配置 → 作弊模式」里选「开启」，本地对局顶栏才会出现「🛠 作弊」按钮；联机对局没有这个按钮。面板里先选玩家，再点操作：</p>
         <ul>
           <li><strong>复活选中玩家</strong>：把他从淘汰名单移回来，并在离现有棋子较远的空格补一颗临界子（棋盘已满就只恢复存活状态）</li>
           <li><strong>在空白处落子</strong>：选完后点棋盘上的空格，按开局首子的等级放一颗</li>
@@ -1660,6 +1660,17 @@
           <button class="gb" data-value="points">点数</button>
         </div>
         <p id="rankMetricDesc" style="font-size:.72rem;color:var(--dim);margin:2px 0 0 0;line-height:1.4"></p>
+      </div>
+
+      <div class="form-row">
+        <label>作弊模式<button type="button" class="hint-btn" onclick="openHint('cheat-mode')"
+            aria-label="作弊模式说明">!</button></label>
+        <div id="enableCheatGroup" class="btn-group">
+          <button class="gb" data-value="true">开启</button>
+          <button class="gb selected" data-value="false">关闭</button>
+        </div>
+        <p id="enableCheatDesc" style="font-size:.72rem;color:var(--dim);margin:2px 0 0 0;line-height:1.4">
+          默认关闭。开启后对局页才显示「🛠 作弊」按钮，只能改本地对局，且每一步都会写进回放。</p>
       </div>
 
       <div class="form-row">

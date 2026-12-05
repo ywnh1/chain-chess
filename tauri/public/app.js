@@ -912,6 +912,9 @@ let capStyle='one-two';
 let winCondition='last';
 // 玩家条（局内排名）用什么指标排序：ml=ML 场面分（默认）/ pieces=棋子数 / points=点数
 let playerBarMetric='ml';
+// 是否允许作弊（游戏配置里的开关，默认关）。只对本地对局生效，
+// 联机对局一律强制关闭 —— 只改本机棋盘会让两端分叉。
+let cheatEnabled=false;
 // 最近一次 ML 评分缓存。renderPlayerBar 是同步的，而评分要异步算，
 // 所以算完先存这里再重绘；没有缓存时排序退回棋子数。
 let _liveRating=null;
@@ -991,7 +994,7 @@ function setSelected(container, target){
   target.classList.add('selected');
 }
 /// 属于「游戏配置」页的规则组。改动这些控件要立即进草稿。
-const GC_RULE_GROUPS=['borderModeGroup','capModeGroup','capStyleGroup','winConditionGroup','rankMetricGroup'];
+const GC_RULE_GROUPS=['borderModeGroup','capModeGroup','capStyleGroup','winConditionGroup','rankMetricGroup','enableCheatGroup'];
 // 文档级委托：处理所有自定义控件点击（兼容 display:none 内的元素）
 document.addEventListener('click',function(e){
   const t=e.target.closest('.size-btn,.gb');
@@ -2188,6 +2191,7 @@ function lanBeginGame(cfg){
   curPlayer = 0; gameOver = false; isPaused = false; firstMovePos = null;
   // 排名依据由房主决定，随 start 消息同步过来（两端必须一致）
   playerBarMetric = cfg.rankMetric || 'ml';
+  cheatEnabled = false;   // 联机不做本地作弊：两端棋盘必须一致
   _liveRating = null;
   const pauseBtn = document.getElementById('pauseBtn');
   if(pauseBtn) pauseBtn.textContent = '退出';   // 联机不能暂停，这个按钮只用于离开对局
@@ -3389,6 +3393,7 @@ function loadGameFromState(saved){
   capStyle = saved.capStyle || "one-two";
   winCondition = saved.winCondition || "last";
   playerBarMetric = saved.rankMetric || "ml";
+  cheatEnabled = !!saved.cheatEnabled;
   // 降级边界与 3/5 级爆炸互斥：旧存档冲突时降级优先，阈值归 4
   if(borderMode==='degrade'&&(capMode==='3'||capMode==='5'))capMode='4';
 
@@ -3459,6 +3464,7 @@ function saveCurrentGameState(historyOverride){
     borderMode: borderMode || 'default',
     capMode: capMode || '4',
     aiAlgorithm: aiAlgorithm || '',
+    cheatEnabled: !!cheatEnabled,
     aiDepth: aiDepth || 0,
     colorNames: _colorNames || COLOR_NAMES,
     aiCount: (aiPlayers && aiPlayers.size) || 0,
@@ -5507,14 +5513,14 @@ let cheatSelPlayer=0;      // 面板里选中的玩家
 
 function cheatsAllowed(){
   // AI 思考/动画进行中不能作弊：落子流程还在跑，改完棋盘会被它覆盖
-  return gameMode!=='lan'&&!!board&&board.length>0&&!gameOver&&!aiThinking&&!animating;
+  return cheatEnabled&&gameMode!=='lan'&&!!board&&board.length>0&&!gameOver&&!aiThinking&&!animating;
 }
 function updateCheatBtn(){
   const btn=document.getElementById('cheatBtn');
   if(!btn)return;
   // 按钮的显示只看「本地对局且未结束」：AI 思考中也要留着，
   // 否则按钮一闪一闪，用户会以为是 bug。能不能操作由 cheatsAllowed 判定。
-  const show=gameMode!=='lan'&&!!board&&board.length>0&&!gameOver;
+  const show=cheatEnabled&&gameMode!=='lan'&&!!board&&board.length>0&&!gameOver;
   if(!show){
     btn.style.display='none';
     if(cheatMode){cheatMode=null;hideCheatHint();}
@@ -6356,6 +6362,7 @@ function replayGame(){
   if(c.capStyle)capStyle=c.capStyle;
   if(c.winCondition)winCondition=c.winCondition;
   if(c.rankMetric)playerBarMetric=c.rankMetric;
+  cheatEnabled=!!c.cheat;
   // 随机模式：再来一局同样在开局瞬间重新随机确定，整局不再改变
   if(capMode==='random')capMode=resolveRandomCap();
   if(borderMode==='random')borderMode=resolveRandomBorder();
@@ -6966,6 +6973,7 @@ const GAME_CONFIG_DEFAULT = {
   id: 'default', name: '标准',
   borderMode: 'default', capMode: '4', capStyle: 'one-two', winCondition: 'last',
   rankMetric: 'ml',
+  cheat: false,
 };
 
 function getGameConfigs(){
@@ -7073,6 +7081,7 @@ function readGameConfigFromDom(){
     capStyle: getSelStr('capStyleGroup') || 'one-two',
     winCondition: getSelStr('winConditionGroup') || 'last',
     rankMetric: getSelStr('rankMetricGroup') || 'ml',
+    cheat: getSelStr('enableCheatGroup') === 'true',
   };
 }
 
@@ -7083,6 +7092,7 @@ function applyGameConfigToDom(cfg){
   setGroupValue('capStyleGroup', c.capStyle);
   setGroupValue('winConditionGroup', c.winCondition);
   setGroupValue('rankMetricGroup', c.rankMetric || 'ml');
+  setGroupValue('enableCheatGroup', c.cheat ? 'true' : 'false');
   // 描述文字跟着选中态走
   const bd = document.getElementById('borderModeDesc');
   if(bd && BORDER_MODE_DESC[c.borderMode]) bd.textContent = BORDER_MODE_DESC[c.borderMode];
@@ -7100,7 +7110,7 @@ function applyGameConfigToDom(cfg){
 function isGameConfigDirty(){
   const act = getActiveGameConfig() || {};
   const cur = getGameConfigDraft() || {};
-  for(const k of ['borderMode','capMode','capStyle','winCondition','rankMetric']){
+  for(const k of ['borderMode','capMode','capStyle','winCondition','rankMetric','cheat']){
     const a = act[k] == null ? GAME_CONFIG_DEFAULT[k] : act[k];
     const b = cur[k] == null ? GAME_CONFIG_DEFAULT[k] : cur[k];
     if(String(a) !== String(b)) return true;
@@ -7299,6 +7309,17 @@ const HINTS = {
       '</ul>'+
       '<p>两种「碾压」判定都需要<strong>至少 3 人在场</strong>才有意义 —— 两个人时「其余人之和」就是对方的量，容易误解，所以 2 人局只提供「只剩一人」。</p>'+
       '<p><strong>前两轮不判碾压</strong>：每人各走一手算一轮，N 人局的前 2N 手只按「只剩一人」结算。开局第一手就可能连锁爆炸，让先手一下子多过其余人之和 —— 那是开局运气，不是实力差距。</p>'
+  },
+  'cheat-mode': {
+    title: '作弊模式是什么',
+    body:
+      '<p>给本地对局开一个「🛠 作弊」按钮，用来临时改局面：复活已淘汰的玩家、在空白处长棋子、把棋子转化给指定玩家、强行换人、清空格子。</p>'+
+      '<ul>'+
+      '<li><strong>默认关闭</strong>：关着的时候对局页不显示这个按钮</li>'+
+      '<li><strong>只在本地对局可用</strong>：联机对局没有，因为只改本机棋盘会让两端对不上</li>'+
+      '<li><strong>每一步都留痕</strong>：作弊写进对局历史，回放到那一步会标出「本步为作弊」，之后按作弊后的局面继续播放</li>'+
+      '</ul>'+
+      '<p class="hint-tip">这个开关记在游戏配置里，可以和边界、阈值一起存成预设。</p>'
   },
   'cap-mode': {
     title: '爆炸阈值是什么',
@@ -7848,6 +7869,7 @@ function startLocalFromSetup(sz,cnt){
   capStyle=_gc.capStyle;
   winCondition=_gc.winCondition;
   playerBarMetric=_gc.rankMetric || 'ml';
+  cheatEnabled=!!_gc.cheat;   // 作弊开关随本局配置走，联机另算
   _liveRating=null;   // 上一局的评分不能带进新局
   // 2 人局只允许「只剩一人」：其余判定在两人时没有意义
   if(maxPlayers<3)winCondition='last';
@@ -7873,7 +7895,7 @@ function startLocalFromSetup(sz,cnt){
   show('game');
   document.body.style.background='';
   renderPlayerBar();
-  _lastGameConfig={mode:'local',size,cols,maxPlayers,colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric};
+  _lastGameConfig={mode:'local',size,cols,maxPlayers,colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
 }
 function startAIFromSetup(sz,cnt){
   const bdCells=boardCells;   // 本局棋盘形状（随机/自定义时非 null），存进 _lastGameConfig 供「再来一局」
@@ -7890,6 +7912,7 @@ function startAIFromSetup(sz,cnt){
   capStyle=_gc.capStyle;
   winCondition=_gc.winCondition;
   playerBarMetric=_gc.rankMetric || 'ml';
+  cheatEnabled=!!_gc.cheat;   // 作弊开关随本局配置走，联机另算
   _liveRating=null;   // 上一局的评分不能带进新局
   // 2 人局只允许「只剩一人」：其余判定在两人时没有意义
   if(maxPlayers<3)winCondition='last';
@@ -7925,7 +7948,7 @@ function startAIFromSetup(sz,cnt){
   renderPlayerBar();
   updateFastFinishBtn();
   if(aiPlayers.has(0))setTimeout(()=>triggerAI(),400);
-  _lastGameConfig={mode:'ai',size,cols,aiCount:cnt-1,humanIdx,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric};
+  _lastGameConfig={mode:'ai',size,cols,aiCount:cnt-1,humanIdx,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
 }
 function startEveFromSetup(sz,cnt){
   const bdCells=boardCells;   // 本局棋盘形状（随机/自定义时非 null），存进 _lastGameConfig 供「再来一局」
@@ -7942,6 +7965,7 @@ function startEveFromSetup(sz,cnt){
   capStyle=_gc.capStyle;
   winCondition=_gc.winCondition;
   playerBarMetric=_gc.rankMetric || 'ml';
+  cheatEnabled=!!_gc.cheat;   // 作弊开关随本局配置走，联机另算
   _liveRating=null;   // 上一局的评分不能带进新局
   // 2 人局只允许「只剩一人」：其余判定在两人时没有意义
   if(maxPlayers<3)winCondition='last';
@@ -7971,7 +7995,7 @@ function startEveFromSetup(sz,cnt){
   renderPlayerBar();
   updateFastFinishBtn();
   if(aiPlayers.has(0))setTimeout(()=>triggerAI(),400);
-  _lastGameConfig={mode:'eve',size,cols,maxPlayers:cnt,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric};
+  _lastGameConfig={mode:'eve',size,cols,maxPlayers:cnt,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
 }
 window.addEventListener('popstate',()=>{
   const cur = Router._current;

@@ -924,6 +924,31 @@ function grab(startMarker, endMarker) {
   if (!back[2] || !back[2].cheat || back[2].cheat.count !== 3)
     errs.push("作弊：展开历史应还原作弊记录");
   if (back[1].cheat) errs.push("作弊：普通落子不该凭空多出作弊字段");
+
+  // 作弊开关必须真的接到这条链上：配置页开关 → cheatEnabled → 顶栏按钮。
+  // 只在「配置里勾了开启」时按钮才出现，联机一律强制关闭。
+  const gcDefault = grab("const GAME_CONFIG_DEFAULT = {", "function getGameConfigs(");
+  if (!/cheat:\s*false/.test(gcDefault)) errs.push("作弊开关：默认配置应默认关闭（cheat: false）");
+  const readDom = grab("function readGameConfigFromDom(", "function applyGameConfigToDom(");
+  if (!readDom.includes("enableCheatGroup")) errs.push("作弊开关：配置页读取漏了 enableCheatGroup");
+  if (!/cheat:\s*getSelStr\('enableCheatGroup'\)\s*===\s*'true'/.test(readDom))
+    errs.push("作弊开关：配置页应把「开启」读成布尔值");
+  const applyDom = grab("function applyGameConfigToDom(", "/// 开局页那一行显示当前预设的摘要");
+  if (!applyDom.includes("enableCheatGroup")) errs.push("作弊开关：配置页回填漏了 enableCheatGroup");
+  const allowed = grab("function cheatsAllowed(){", "function updateCheatBtn(){");
+  if (!/return cheatEnabled&&/.test(allowed)) errs.push("作弊开关：作弊入口应受 cheatEnabled 控制");
+  const btnSrc = grab("function updateCheatBtn(){", "/** 作弊操作的展示文案");
+  if (!/show=cheatEnabled&&/.test(btnSrc)) errs.push("作弊开关：顶栏作弊按钮应受 cheatEnabled 控制");
+  // 本地三种开局各读一次配置，联机强制关
+  const startUses = (appJs.match(/cheatEnabled=!!_gc\.cheat;/g) || []).length;
+  if (startUses < 3) errs.push("作弊开关：本地开局只有 " + startUses + " 处读取配置，应为 3 处");
+  const isPwa = label === "docs";
+  if (!isPwa && !/cheatEnabled = false;\s+\/\/ 联机/.test(appJs))
+    errs.push("作弊开关：联机开局必须强制关作弊");
+  // 断点续玩与「再来一局」都要把开关带过去
+  if (!/cheatEnabled: !!cheatEnabled/.test(appJs)) errs.push("作弊开关：断点存档应保存开关状态");
+  if (!/cheatEnabled = !!saved\.cheatEnabled/.test(appJs)) errs.push("作弊开关：继续游戏应恢复开关状态");
+  if (!/cheatEnabled=!!c\.cheat/.test(appJs)) errs.push("作弊开关：再来一局应沿用开关状态");
 }
 
   if (errs.length > before) {
@@ -934,6 +959,29 @@ function grab(startMarker, endMarker) {
 
 for (const file of SOURCES) {
   await checkFile(readFileSync(file, "utf-8"), file.includes("docs") ? "docs" : "tauri");
+}
+
+/* ═══════ README 目录：每个锚点都要能跳到真实标题 ═══════
+ * 目录是给用户点着用的，锚点写错就是死链。GitHub / Gitee 的规则是：
+ * 标题小写、删掉标点、空格换连字符、保留文字与数字。
+ */
+{
+  const md = readFileSync(resolve(import.meta.dirname, "..", "README.md"), "utf-8");
+  const slug = (t) => {
+    let out = "";
+    for (const ch of t.trim().toLowerCase()) {
+      if (ch === " " || ch === "-" || ch === "_" || /[\p{L}\p{N}]/u.test(ch)) out += ch;
+    }
+    return out.replace(/ /g, "-");
+  };
+  const heads = new Set();
+  for (const m of md.matchAll(/^#{2,3} (.+)$/gm)) heads.add(slug(m[1]));
+  const toc = md.slice(md.indexOf("## 目录"), md.indexOf("## 下载与安装"));
+  for (const m of toc.matchAll(/\]\(#([^)]+)\)/g)) {
+    if (!heads.has(m[1])) errs.push("README 目录：锚点 #" + m[1] + " 没有对应标题");
+  }
+  if (!/\[下载与安装\]\(#下载与安装\)/.test(toc))
+    errs.push("README 目录：缺少「下载与安装」入口");
 }
 
 if (errs.length) {
