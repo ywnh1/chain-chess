@@ -1743,6 +1743,29 @@ html:not([data-theme]){color-scheme:light dark}
 /* 回放控制按钮：边界禁用态（灰显 + 不可点击） */
 .replay-overlay button:disabled{opacity:.35;cursor:default;pointer-events:none}
 
+/* ═══ 作弊（仅本地对局） ═══ */
+.cheat-hint{
+  width:min(88vw,440px);margin:0 auto 6px;
+  padding:7px 10px;border-radius:10px;
+  background:rgba(240,179,75,.12);border:1px solid rgba(240,179,75,.35);
+  color:var(--accent);font-size:.76rem;text-align:center;
+  animation:fadeIn .2s ease;
+}
+.cheat-note{font-size:.76rem;color:var(--dim);margin:0 0 10px;line-height:1.5;text-align:center}
+.cheat-actions{display:flex;flex-direction:column;gap:6px;margin:10px 0}
+.cheat-actions .glass-btn{width:100%;padding:9px 12px;font-size:.85rem}
+#cheatPlayerBtns{display:flex;flex-wrap:wrap;gap:4px}
+.rp-cheat-note{
+  font-size:.72rem;color:var(--accent);text-align:center;
+  padding:4px 6px;border-radius:8px;background:rgba(240,179,75,.1);
+}
+.rp-tick.cheat{color:var(--accent);font-weight:700}
+.h-cheat{
+  display:inline-block;margin-left:6px;padding:1px 6px;border-radius:8px;
+  font-size:.65rem;background:rgba(240,179,75,.15);color:var(--accent);
+  border:1px solid rgba(240,179,75,.3);
+}
+
 /* ═══════════ 设备性能检测（device-bench） ═══════════ */
 #device-bench.screen{max-width:520px;gap:10px;padding:calc(8px + env(safe-area-inset-top, 0px)) 8px calc(32px + env(safe-area-inset-bottom, 0px));height:100dvh;overflow:hidden;width:100%}
 #device-bench.screen.active{display:flex;flex-direction:column;align-items:center}

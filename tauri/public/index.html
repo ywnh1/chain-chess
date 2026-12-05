@@ -408,6 +408,28 @@
     </div>
   </div>
 
+  <!-- 作弊面板（仅本地对局） -->
+  <div id="cheatModal" class="modal">
+    <div class="modal-inner">
+      <h3>作弊</h3>
+      <p class="cheat-note">仅本地对局可用。每一步作弊都会写进回放，回放时会标出来。</p>
+      <div class="form-row" style="display:block">
+        <label style="display:block;margin-bottom:6px">选中玩家</label>
+        <div id="cheatPlayerBtns" class="alg-mini" style="flex-wrap:wrap;gap:4px"></div>
+      </div>
+      <div class="cheat-actions">
+        <button class="glass-btn" onclick="cheatRevive()">复活选中玩家</button>
+        <button class="glass-btn" onclick="cheatBeginPick('place')">在空白处落子</button>
+        <button class="glass-btn" onclick="cheatBeginPick('convert')">把棋子转化为选中玩家</button>
+        <button class="glass-btn" onclick="cheatForceTurn()">强行轮到选中玩家</button>
+        <button class="glass-btn" onclick="cheatBeginPick('erase')">清空指定格子</button>
+      </div>
+      <div class="modal-actions">
+        <button class="glass-btn" onclick="closeCheatModal()">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 通用帮助弹窗：界面各处「!」按钮共用（内容由 app.js 的 HINTS 表提供） -->
   <div id="hintModal" class="modal">
     <div class="modal-inner hint-modal-inner">
@@ -1694,8 +1716,10 @@
         <button id="fastFinishBtn" onclick="confirmFastFinish()" style="display:none" title="场上只剩 AI 时直接算出终局结果">⚡
           一键终局</button>
         <button id="aiHelpBtn" onclick="openAiHelpModal()" title="让 AI 给出当前一步的走法建议">💡 建议</button>
+        <button id="cheatBtn" onclick="openCheatModal()" style="display:none" title="仅本地对局可用">🛠 作弊</button>
       </div>
     </div>
+    <div id="cheatHint" class="cheat-hint" style="display:none"></div>
     <div id="playerBar" class="player-bar"></div>
     <div class="board-wrap">
       <div id="board"></div>
@@ -1744,6 +1768,7 @@
       </div>
       <input type="range" id="rpSlider" min="0" max="0" value="0" aria-label="回放进度">
       <div class="rp-ticks" id="rpTicks"></div>
+      <div class="rp-cheat-note" id="rpCheatNote" style="display:none"></div>
       <div class="rp-row rp-opt-row">
         <span class="rp-opt-label">倍速</span>
         <div class="btn-group" id="rpSpeedGroup">

@@ -873,6 +873,59 @@ function grab(startMarker, endMarker) {
     errs.push("胜利规则：还有地方只按存活人数判胜，碾压规则会被吃掉");
 }
 
+/* ═══════ 作弊：棋盘操作 + 历史往返 ═══════ */
+{
+  const applySrc = grab("function applyCheatToBoard(", "function revivePlayerState(");
+  const apply = new Function(applySrc + "; return applyCheatToBoard;")();
+  const cell = (owner, count, blocked) => ({ owner: owner ?? null, count: count ?? 0, blocked: !!blocked });
+  const mk = () => [[cell(), cell(), cell()], [cell(), cell(), cell()], [cell(), cell(), cell()]];
+
+  let b = mk();
+  apply(b, { kind: "place", x: 1, y: 2, player: 3, count: 3 });
+  if (b[1][2].owner !== 3 || b[1][2].count !== 3) errs.push("作弊：空白处落子应写入 owner/count");
+  apply(b, { kind: "place", x: 1, y: 2, player: 0, count: 1 });
+  if (b[1][2].owner !== 3) errs.push("作弊：落子不能覆盖已有棋子");
+
+  b[0][0] = cell(1, 2);
+  apply(b, { kind: "convert", x: 0, y: 0, player: 4 });
+  if (b[0][0].owner !== 4 || b[0][0].count !== 2) errs.push("作弊：转化棋子应换 owner 并保留 count");
+
+  apply(b, { kind: "erase", x: 0, y: 0 });
+  if (b[0][0].owner !== null || b[0][0].count !== 0) errs.push("作弊：清空格子应把 owner/count 归空");
+
+  const solid = JSON.stringify(b);
+  apply(b, { kind: "turn", player: 2 });
+  if (JSON.stringify(b) !== solid) errs.push("作弊：强行轮次不该改棋盘");
+
+  b[2][2] = cell(null, 0, true);
+  apply(b, { kind: "place", x: 2, y: 2, player: 0, count: 3 });
+  if (b[2][2].owner !== null) errs.push("作弊：空洞不能被落子");
+
+  b = mk();
+  apply(b, { kind: "revive", player: 2, x: 0, y: 1, count: 3 });
+  if (b[0][1].owner !== 2 || b[0][1].count !== 3) errs.push("作弊：复活补子应按 place 写入棋盘");
+  const b2 = mk(); b2[0][0] = cell(1, 1);
+  apply(b2, { kind: "revive", player: 2 });
+  if (b2[0][0].owner !== 1) errs.push("作弊：没有补子位置的复活不该改棋盘");
+
+  // 紧凑历史往返：作弊记录不能在第 2 步（落子）与第 3 步（作弊）之间丢掉
+  const compactSrc = grab("function compactHistory(", "// 将紧凑格式展开为逐回合快照格式");
+  const expandSrc = grab("function expandHistory(", "// Save game history for Tauri");
+  const h = new Function(compactSrc + expandSrc + "; return {compactHistory, expandHistory};")();
+  const hist = [
+    { turn: 0, snapshot: { "0": { pieces: 0, points: 0 }, "1": { pieces: 0, points: 0 } }, mv: null },
+    { turn: 1, snapshot: { "0": { pieces: 1, points: 1 }, "1": { pieces: 0, points: 0 } }, mv: { x: 1, y: 1, player: 0, seed: 7 } },
+    { turn: 2, snapshot: { "0": { pieces: 1, points: 1 }, "1": { pieces: 1, points: 3 } }, mv: null, cheat: { kind: "place", x: 2, y: 2, player: 1, count: 3 } },
+  ];
+  const packed = h.compactHistory(hist, 2);
+  if (!Array.isArray(packed.ch) || !packed.ch[2] || packed.ch[2].kind !== "place")
+    errs.push("作弊：紧凑历史应保留作弊记录");
+  const back = h.expandHistory(packed, 2);
+  if (!back[2] || !back[2].cheat || back[2].cheat.count !== 3)
+    errs.push("作弊：展开历史应还原作弊记录");
+  if (back[1].cheat) errs.push("作弊：普通落子不该凭空多出作弊字段");
+}
+
   if (errs.length > before) {
     // 把这一文件新增的错误标注来源，避免两份报错混在一起分不清
     for (let k = before; k < errs.length; k++) errs[k] = "[" + label + "] " + errs[k];

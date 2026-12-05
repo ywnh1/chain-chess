@@ -174,6 +174,14 @@ pub struct TurnHistory {
     /// 导致结算页的评分曲线永远画不出来。
     #[serde(default)]
     pub rating: Option<Vec<i32>>,
+    /// 作弊操作（place / convert / erase / turn / revive）。
+    ///
+    /// 前端定义结构，这里只做透传：溢出刷盘走
+    /// `save_round_history` → `load_round_history` 的 JSON 往返，
+    /// 结构里没有这个字段的话，作弊步会在往返中被静默丢掉，
+    /// 回放（以及中断继续）就无法重现作弊后的棋盘。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cheat: Option<serde_json::Value>,
 }
 
 
@@ -417,6 +425,7 @@ pub fn simulate_to_end(
             mv: Some([x as u64, y as u64, cur as u64, step_seed]),
             // 终局内同步补算：结算页的评分曲线必须画满，不能只有真实落子那一段
             rating: if compute_rating { Some(rating_of(&b, max_players, border_mode, cap_mode)) } else { None },
+            cheat: None,
         });
 
         gc += 1;
@@ -536,6 +545,7 @@ fn update_final_moment(history: &mut Vec<TurnHistory>, b: &GameBoard, max_player
             snapshot: snap,
             mv: None,
             rating,
+            cheat: None,
         });
     }
 }
@@ -2881,17 +2891,21 @@ mod tests {
         let mut snap = std::collections::HashMap::new();
         snap.insert("0".to_string(), PlayerSnapshot { pieces: 3, points: 7 });
         snap.insert("1".to_string(), PlayerSnapshot { pieces: 2, points: 4 });
+        let cheat = serde_json::json!({"kind":"place","x":2,"y":2,"player":1,"count":3});
         let h = TurnHistory {
             turn: 5,
             snapshot: snap,
             mv: Some([1, 2, 0, 42]),
             rating: Some(vec![19, -13]),
+            cheat: Some(cheat.clone()),
         };
         let json = serde_json::to_string(&h).expect("序列化失败");
         assert!(json.contains("rating"), "JSON 里应包含 rating: {}", json);
+        assert!(json.contains("cheat"), "JSON 里应包含 cheat: {}", json);
         let back: TurnHistory = serde_json::from_str(&json).expect("反序列化失败");
         assert_eq!(back.rating, Some(vec![19, -13]), "评分在往返中丢失");
         assert_eq!(back.mv, Some([1, 2, 0, 42]));
+        assert_eq!(back.cheat, Some(cheat), "作弊记录在往返中丢失");
 
         // 老记录没有 rating 字段：必须能正常读，且视为 None（不能报错）
         let legacy = r#"{"turn":6,"snapshot":{},"mv":null}"#;
@@ -3253,6 +3267,7 @@ mod fast_finish_tests {
             snapshot: snapshot_of(&b, 2),
             mv: Some([0, 0, 0, 0]),
             rating: None,
+            cheat: None,
         }];
         let mut elim = Vec::new();
         let w = finish_with_clear(&mut b, 2, &mut elim).unwrap();

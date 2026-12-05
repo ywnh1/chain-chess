@@ -2697,7 +2697,7 @@ function loadHistoryList(){
       div.innerHTML=`
         <span class="sel-chk"></span>
         <div class="h-time">${r.time}</div>
-        <div class="h-info">${modeLabel} · ${r.boardSize}×${r.boardCols||r.boardSize} · ${r.playerCount}人${r.aiCount>0?(' · AI×'+r.aiCount):''}</div>
+        <div class="h-info">${modeLabel} · ${r.boardSize}×${r.boardCols||r.boardSize} · ${r.playerCount}人${r.aiCount>0?(' · AI×'+r.aiCount):''}${historyHasCheat(r.history)?'<span class="h-cheat">含作弊</span>':''}</div>
         <div class="h-winner" style="color:${winnerColor}">${winnerName}</div>
         <div class="h-details">${r.aiAlgorithm?('算法: '+r.aiAlgorithm):''}${r.aiDepth>0?(' · 深度: '+r.aiDepth):''}</div>
         <div style="margin-top:6px"><button class="glass-btn primary" id="replayFromListBtn" style="padding:5px 12px;font-size:.75rem">▶ 回放</button></div>
@@ -3077,6 +3077,12 @@ function formatTime(d){
   let h=d.getHours(),mi=d.getMinutes(),s=d.getSeconds();
   return y+'/'+(m<10?'0'+m:m)+'/'+(dd<10?'0'+dd:dd)+' '+(h<10?'0'+h:h)+':'+(mi<10?'0'+mi:mi)+':'+(s<10?'0'+s:s);
 }
+/** 历史记录里是否含作弊步（r.history 可能是紧凑格式或旧数组格式） */
+function historyHasCheat(h){
+  if(!h)return false;
+  if(Array.isArray(h))return h.some(function(x){return x&&x.cheat});
+  return !!(h.c&&Array.isArray(h.ch)&&h.ch.some(Boolean));
+}
 // ─── 紧凑历史格式转换 ───
 // 将逐回合快照 [{turn,snapshot:{pid:{pieces,points}}}] 压缩为 {c:true,t:回合数,p:[[pieces..],[pieces..]],pt:[[points..],[points..]]}
 function compactHistory(history, playerCount){
@@ -3086,6 +3092,9 @@ function compactHistory(history, playerCount){
   const points=Array.from({length:playerCount},()=>new Array(n).fill(0));
   // 每步落子 (x,y,player)，无落子的初始状态为 null
   const mvList=new Array(n).fill(null);
+  // 作弊步也要存：回放靠它重现作弊后的局面。
+  // 普通步留 null，不能给每条记录加空字段。
+  let cheat=null;
   // 场面评分也要存：结算页和历史详情的评分曲线靠它。
   // 缺失时留 null，展开时该步就没有评分点。
   let rating=null;
@@ -3102,6 +3111,10 @@ function compactHistory(history, playerCount){
         if(v!==undefined&&v!==null) rating[p][t]=v;
       }
     }
+    if(history[t].cheat){
+      if(!cheat)cheat=new Array(n).fill(null);
+      cheat[t]=history[t].cheat;
+    }
     const mv=history[t].mv;
     if(mv&&(mv.x!==undefined||Array.isArray(mv))){
       // 兼容对象 {x,y,player,seed} 与数组 [x,y,player,seed]（tauri round_history 存数组）
@@ -3110,6 +3123,7 @@ function compactHistory(history, playerCount){
   }
   const out={c:true,t:n,p:pieces,pt:points,m:mvList};
   if(rating) out.r=rating;
+  if(cheat) out.ch=cheat;
   return out;
 }
 // 将紧凑格式展开为逐回合快照格式（供图表渲染用）
@@ -3130,6 +3144,7 @@ function expandHistory(compact, playerCount){
     const rec={turn:t, snapshot, mv};
     // 展开评分：任一人该步有值才建数组，避免全 null 的空数组干扰判断。
     // 缺失的点保持 null（不能补 0）：补 0 会在曲线上画出一次虚假的暴跌
+    if(compact.ch&&compact.ch[t])rec.cheat=compact.ch[t];
     if(compact.r&&compact.r.some(function(arr){return arr&&arr[t]!==null&&arr[t]!==undefined;})){
       rec.rating=[];
       for(let p=0;p<playerCount;p++){
@@ -3923,14 +3938,16 @@ const HISTORY_MEM_KEEP=100; // 刷盘后保留条数
 /// 改这里之前先确认初始快照仍然写入，否则保护期会整体错手。
 function movesPlayedNow(){return gameHistory.length;}
 
-function recordHistory(mv){
+function recordHistory(mv,cheat){
   let sn={};
   for(let p=0;p<maxPlayers;p++){
     let pieces=0,points=0;
     for(let r of board)for(let c of r)if(c.owner===p){pieces++;points+=c.count}
     sn[p]={pieces,points};
   }
-  gameHistory.push({turn:gameHistory.length,snapshot:sn,mv:mv||null});
+  const rec={turn:gameHistory.length,snapshot:sn,mv:mv||null};
+  if(cheat)rec.cheat=cheat;   // 普通落子不带这个字段，保持老记录格式
+  gameHistory.push(rec);
   // 超过内存上限→异步溢出到磁盘（不阻塞落子）
   if(gameHistory.length>HISTORY_MEM_MAX){
     setTimeout(()=>flushOverflowHistory(),0);
@@ -4681,6 +4698,7 @@ function renderPlayerBar(){
   tc.textContent='第 '+gameHistory.length+' 步';
   el.appendChild(tc);
   updateAiHelpBtn();
+  updateCheatBtn();
 }
 function cloneBoard(b){
   // blocked 必须一起拷：不规则棋盘悔棋后要是丢了，洞就没了
@@ -5479,7 +5497,163 @@ async function localClick(x,y,seedOverride){
   if(aiPlayers.has(curPlayer)&&!gameOver)setTimeout(()=>triggerAI(),400);
 }
 
+/* ═══ 作弊（仅本地对局） ═══
+ * 作弊操作像落子一样写进 gameHistory（mv=null + cheat），回放器按 cheat
+ * 记录直接改棋盘，因此回放能完整重现作弊后的局面，并在该步标出来。
+ * 联机对局禁用作弊：只改本机的棋盘会让两端分叉。
+ */
+let cheatMode=null;        // {kind:'place'|'convert'|'erase', player}
+let cheatSelPlayer=0;      // 面板里选中的玩家
+
+function cheatsAllowed(){
+  // AI 思考/动画进行中不能作弊：落子流程还在跑，改完棋盘会被它覆盖
+  return gameMode!=='lan'&&!!board&&board.length>0&&!gameOver&&!aiThinking&&!animating;
+}
+function updateCheatBtn(){
+  const btn=document.getElementById('cheatBtn');
+  if(!btn)return;
+  // 按钮的显示只看「本地对局且未结束」：AI 思考中也要留着，
+  // 否则按钮一闪一闪，用户会以为是 bug。能不能操作由 cheatsAllowed 判定。
+  const show=gameMode!=='lan'&&!!board&&board.length>0&&!gameOver;
+  if(!show){
+    btn.style.display='none';
+    if(cheatMode){cheatMode=null;hideCheatHint();}
+    return;
+  }
+  btn.style.display='inline-block';
+}
+/** 作弊操作的展示文案（局内提示与回放提示共用） */
+function cheatLabel(ch,names){
+  if(!ch)return '';
+  const nm=function(p){return (names&&names[p])||getPlayerLabel(p)};
+  if(ch.kind==='revive')return '复活 '+nm(ch.player);
+  if(ch.kind==='place')return nm(ch.player)+' 在空白处落子';
+  if(ch.kind==='convert')return '把第'+(ch.x+1)+'行第'+(ch.y+1)+'列的棋子变为 '+nm(ch.player);
+  if(ch.kind==='turn')return '强行轮到 '+nm(ch.player);
+  if(ch.kind==='erase')return '清空第'+(ch.x+1)+'行第'+(ch.y+1)+'列';
+  return '作弊操作';
+}
+/** 把一条作弊记录应用到棋盘。回放器复用同一个函数，保证两边行为一致。 */
+function applyCheatToBoard(b,ch){
+  if(!b||!ch||ch.kind==='turn')return;
+  const row=b[ch.x];
+  const c=row&&row[ch.y];
+  if(!c||c.blocked)return;
+  if(ch.kind==='erase'){c.owner=null;c.count=0;return}
+  if(ch.kind==='convert'){if(c.owner!==null)c.owner=ch.player;return}
+  if(ch.kind==='place'||ch.kind==='revive'){
+    if(c.owner===null){c.owner=ch.player;c.count=ch.count}
+  }
+}
+/** 复活玩家：清掉淘汰记录（棋盘上的子由作弊操作单独放） */
+function revivePlayerState(p){
+  if(!eliminatedPlayers.has(p))return;
+  eliminatedPlayers.delete(p);
+  delete eliminationInfo[p];
+  eliminationRounds=eliminationRounds.map(function(r){return r.filter(function(x){return x!==p})}).filter(function(r){return r.length>0});
+}
+/** 给复活的玩家找一个位置：优先离已有棋子足够远的空格 */
+function findReviveCell(){
+  const far=[],any=[];
+  for(let i=0;i<size;i++)for(let j=0;j<cols;j++){
+    const c=board[i]&&board[i][j];
+    if(!c||c.blocked||c.owner!==null)continue;
+    any.push([i,j]);
+    if(!isInRestrictedZone(i,j,board))far.push([i,j]);
+  }
+  const pool=far.length?far:any;
+  return pool.length?pool[Math.floor(Math.random()*pool.length)]:null;
+}
+function hideCheatHint(){
+  const el=document.getElementById('cheatHint');
+  if(el)el.style.display='none';
+}
+function showCheatHint(kind){
+  const el=document.getElementById('cheatHint');
+  if(!el)return;
+  const what=kind==='place'?'要落子的空格':(kind==='convert'?'要转化的棋子':'要清空的格子');
+  el.textContent='作弊模式：点击'+what+'（再打开「作弊」可取消）';
+  el.style.display='block';
+}
+/** 执行一条作弊：存档 → 改状态 → 记历史 → 重绘 */
+function commitCheat(ch){
+  if(!cheatsAllowed())return false;
+  saveUndoState();
+  if(ch.kind==='turn'||ch.kind==='place'||ch.kind==='convert'||ch.kind==='revive')revivePlayerState(ch.player);
+  applyCheatToBoard(board,ch);
+  if(ch.kind==='turn')curPlayer=ch.player;
+  recordHistory(null,ch);
+  cheatMode=null;hideCheatHint();
+  renderBoard(true);renderPlayerBar();setBg(curPlayer);
+  updateFastFinishBtn();updateUndoBtn();
+  showMsg('已作弊：'+cheatLabel(ch,_colorNames),'');
+  if(!gameOver&&aiPlayers.has(curPlayer))setTimeout(function(){triggerAI()},400);
+  return true;
+}
+function openCheatModal(){
+  if(!cheatsAllowed()){
+    showMsg(gameMode==='lan'?'联机对局不能作弊':(aiThinking?'等 AI 思考完再作弊':'当前不能作弊'),'error');
+    return;
+  }
+  if(cheatMode){cheatMode=null;hideCheatHint();}   // 再次打开 = 取消上一次的拾取
+  cheatSelPlayer=curPlayer;
+  renderCheatPlayerBtns();
+  openModal('cheatModal');
+}
+function closeCheatModal(){cheatMode=null;hideCheatHint();closeModal('cheatModal')}
+function renderCheatPlayerBtns(){
+  const box=document.getElementById('cheatPlayerBtns');
+  if(!box)return;
+  box.innerHTML='';
+  for(let p=0;p<maxPlayers;p++){
+    const b=document.createElement('button');
+    b.type='button';
+    b.className='am-btn'+(p===cheatSelPlayer?' selected':'');
+    b.textContent=getPlayerLabel(p)+(eliminatedPlayers.has(p)?'（已淘汰）':'');
+    b.onclick=(function(pid){return function(){
+      cheatSelPlayer=pid;
+      renderCheatPlayerBtns();
+    }})(p);
+    box.appendChild(b);
+  }
+}
+function cheatRevive(){
+  const p=cheatSelPlayer;
+  if(!eliminatedPlayers.has(p)){showMsg('该玩家还在场上','error');return;}
+  const pos=findReviveCell();
+  const ch={kind:'revive',player:p};
+  if(pos){ch.x=pos[0];ch.y=pos[1];ch.count=capForMode(pos[0],pos[1],size,borderMode)-1;}
+  closeModal('cheatModal');cheatMode=null;hideCheatHint();
+  commitCheat(ch);
+}
+function cheatForceTurn(){
+  const p=cheatSelPlayer;
+  if(eliminatedPlayers.has(p)){showMsg('该玩家已淘汰，先复活他','error');return;}
+  closeModal('cheatModal');cheatMode=null;hideCheatHint();
+  commitCheat({kind:'turn',player:p});
+}
+function cheatBeginPick(kind){
+  cheatMode={kind:kind,player:cheatSelPlayer};
+  closeModal('cheatModal');
+  showCheatHint(kind);
+}
+function handleCheatPick(x,y){
+  if(!cheatMode||!board[x]||!board[x][y])return;
+  const c=board[x][y];
+  if(c.blocked){showMsg('这里不是棋盘格子','error');return;}
+  const ch={kind:cheatMode.kind,x:x,y:y};
+  if(cheatMode.kind==='place'||cheatMode.kind==='convert')ch.player=cheatMode.player;
+  if(cheatMode.kind==='place'){
+    if(c.owner!==null){showMsg('这里已经有棋子了，换一个空格','error');return;}
+    ch.count=capForMode(x,y,size,borderMode)-1;
+  }
+  if(cheatMode.kind==='convert'&&c.owner===null){showMsg('这里没有棋子可转化','error');return;}
+  cheatMode=null;hideCheatHint();
+  commitCheat(ch);
+}
+
 function handleClick(x,y){
+  if(cheatMode){handleCheatPick(x,y);return;}   // 作弊拾取模式优先于正常落子
   if(board[x]&&board[x][y]&&board[x][y].blocked)return;   // 空洞点不动
   if(gameMode==='lan'&&curPlayer!==lanMyPid){
     // 例外：轮到 AI 且它还没有棋子时，由房主替它落首子
@@ -6304,6 +6478,7 @@ async function continueGame(){
 
 async function showSettlement(winner,colorNames,history){
   clearAiHint();
+  updateCheatBtn();   // 对局结束后把顶栏的作弊按钮收起来
     // 清理动态 settlement overlay（如果有残留）
   document.querySelectorAll('.settlement').forEach(e=>{if(e.id!=='pauseOverlay')e.remove()});
   clearSavedGameState();
@@ -7900,7 +8075,8 @@ let _rp=null;
 /** history 中是否存在可回放的落子数据（mv） */
 function hasReplayMoves(history){
   if(!Array.isArray(history)||history.length<2)return false;
-  return history.some(h=>h&&h.mv&&((h.mv.x!==undefined&&h.mv.y!==undefined)||(Array.isArray(h.mv)&&h.mv.length>=3)));
+  // 纯作弊局没有 mv，但同样可以回放：cheat 记录本身就够重建
+  return history.some(h=>h&&(h.cheat||(h.mv&&((h.mv.x!==undefined&&h.mv.y!==undefined)||(Array.isArray(h.mv)&&h.mv.length>=3)))));
 }
 
 /**
@@ -8059,10 +8235,20 @@ function rpBuildTicks(){
     for(let i=0;i<=4;i++)marks.push(Math.round(total*i/4));
   }
   marks=[...new Set(marks)];
+  // 作弊步一定要出现在刻度上：等分刻度会漏掉非关键点
+  if(_rp.history.some(function(h){return h&&h.cheat})){
+    for(let i=0;i<=total;i++){if(_rp.history[i]&&_rp.history[i].cheat)marks.push(i)}
+  }
+  marks=[...new Set(marks)].sort((a,b)=>a-b);
   for(const m of marks){
     const d=document.createElement('div');
     d.className='rp-tick';
     d.textContent=m;
+    const rec=_rp.history[m];
+    if(rec&&rec.cheat){
+      d.classList.add('cheat');
+      d.title=cheatLabel(rec.cheat,_rp.colorNames);
+    }
     ticks.appendChild(d);
   }
 }
@@ -8082,6 +8268,17 @@ function rpUpdateUI(){
   if(prevBtn)prevBtn.disabled=_rp.step<=0;
   const nextBtn=document.getElementById('rpNextBtn');
   if(nextBtn)nextBtn.disabled=_rp.step>=_rp.total;
+  // 当前步是作弊时明确标出来，避免用户以为曲线/棋盘是自己记错了
+  const note=document.getElementById('rpCheatNote');
+  if(note){
+    const rec=_rp.history[_rp.step];
+    if(rec&&rec.cheat){
+      note.textContent='本步为作弊：'+cheatLabel(rec.cheat,_rp.colorNames);
+      note.style.display='block';
+    }else{
+      note.style.display='none';
+    }
+  }
 }
 /** 上一步/下一步：先暂停，再跳到相邻步 */
 async function rpStepBy(delta){
@@ -8114,9 +8311,11 @@ async function rpGoTo(target, animate){
       _rp.board=mkBoard(_rp.size,_rp.cols||_rp.size,_rp.shapeCells);
       _rp.curPlayer=0;
     }else{
-      _rp.board=cloneBoard(_rp.ck.get(from));
-      const fromMv=hist[from]&&hist[from].mv;
-      _rp.curPlayer=fromMv?(Array.isArray(fromMv)?fromMv[2]:fromMv.player):0;
+      // checkpoint 连 curPlayer 一起存：作弊可以强行换人，只靠上一步的
+      // mv.player 推不出来（而且落子后该轮到的是下一位，原本就是近似值）。
+      const cp=_rp.ck.get(from);
+      _rp.board=cloneBoard(cp.board);
+      _rp.curPlayer=cp.curPlayer;
     }
     _rp.step=from;
     if(token!==_rp.token)return;
@@ -8124,6 +8323,21 @@ async function rpGoTo(target, animate){
   while(_rp.step<target){
     if(token!==_rp.token)return;
     const k=_rp.step+1;
+    const ch=hist[k]&&hist[k].cheat;
+    if(ch){
+      // 作弊步不是落子：按记录直接改棋盘/回合，回放与当时局面一致
+      if(ch.kind==='turn')_rp.curPlayer=ch.player;
+      else{
+        applyCheatToBoard(_rp.board,ch);
+        // 与局内一致：只有「像落子」的 place / 带补子的 revive 才把当前玩家切过去，
+        // 转化和清空不改回合
+        if((ch.kind==='place'||ch.kind==='revive')&&ch.x!==undefined)_rp.curPlayer=ch.player;
+      }
+      _rp.step=k;
+      if(k%25===0)_rp.ck.set(k,{board:cloneBoard(_rp.board),curPlayer:_rp.curPlayer});
+      if(animate){rpRenderBoard(true);rpRenderPlayers();rpUpdateUI();}
+      continue;
+    }
     const rawMv=hist[k]&&hist[k].mv;
     if(!rawMv){_rp.step=k;if(animate){rpRenderBoard();rpRenderPlayers();rpUpdateUI();}continue;}
     const mv=Array.isArray(rawMv)?{x:rawMv[0],y:rawMv[1],player:rawMv[2],seed:rawMv[3]||0}:rawMv;
@@ -8142,7 +8356,7 @@ async function rpGoTo(target, animate){
       _rp.board=r.board;
       _rp.curPlayer=mv.player;
       _rp.step=k;
-      if(k%25===0)_rp.ck.set(k,cloneBoard(_rp.board));
+      if(k%25===0)_rp.ck.set(k,{board:cloneBoard(_rp.board),curPlayer:_rp.curPlayer});
       if(animate){
         // 恒定无落子动画：逐步渲染棋盘，让播放有过程感
         rpRenderBoard(true);
