@@ -240,9 +240,9 @@ function showIntroModal(ver){
   if(title)title.textContent='欢迎使用连锁棋 v'+ver;
   const howto=(typeof HINTS!=='undefined'&&HINTS['howto'])?HINTS['howto'].body:'';
   const latest=latestChangelogDesc();
-  // 顺序：本版更新在前、怎么玩在后；两段都是原生 details，默认折叠
+  // 顺序：本版更新在前、怎么玩在后；只展开本版更新，怎么玩默认折叠
   body.innerHTML=
-    (latest?'<details class="intro-fold"><summary class="intro-sec">本版更新</summary><p class="intro-desc">'+latest+'</p></details>':'')+
+    (latest?'<details class="intro-fold" open><summary class="intro-sec">本版更新</summary><p class="intro-desc">'+latest+'</p></details>':'')+
     '<details class="intro-fold"><summary class="intro-sec">怎么玩</summary>'+howto+'</details>';
   body.scrollTop=0;
   openModal('introModal');

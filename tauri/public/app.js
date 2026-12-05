@@ -240,7 +240,7 @@ function showIntroModal(ver){
   const latest=latestChangelogDesc();
   // 局域网联机只有桌面 / Android 应用有（浏览器不能监听端口），没有就不显示这一段
   const lanHelp=(typeof lanSupported==='function'&&lanSupported())
-    ? '<details class="intro-fold" open><summary class="intro-sec">局域网联机（新）</summary>'+
+    ? '<details class="intro-fold"><summary class="intro-sec">局域网联机</summary>'+
       '<div class="intro-desc">'+
       '<p>同一个 Wi-Fi / 热点下，几台设备直接连起来打，不经过服务器。</p>'+
       '<ol>'+
@@ -262,9 +262,9 @@ function showIntroModal(ver){
     '<button class="glass-btn primary" style="width:100%;margin-top:8px" '+
     'onclick="window.open(\'https://ywnh1.free.leoi.org/#/contact\',\'_blank\',\'noopener\')">联系作者 / 反馈问题</button>'+
     '</div></details>';
-  // 顺序：本版更新在前、然后联机教程、怎么玩、反馈；每段都是原生 details，默认折叠
+  // 顺序：本版更新在前、然后联机教程、怎么玩、反馈。只展开本版更新，其余默认折叠
   body.innerHTML=
-    (latest?'<details class="intro-fold"><summary class="intro-sec">本版更新</summary><p class="intro-desc">'+latest+'</p></details>':'')+
+    (latest?'<details class="intro-fold" open><summary class="intro-sec">本版更新</summary><p class="intro-desc">'+latest+'</p></details>':'')+
     lanHelp+
     '<details class="intro-fold"><summary class="intro-sec">怎么玩</summary>'+howto+'</details>'+
     feedback;
