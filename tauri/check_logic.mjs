@@ -137,10 +137,10 @@ function grab(startMarker, endMarker) {
   if (api.formatDuration(3730000) !== "1 小时 02 分 10 秒") errs.push("用时格式：小时级，实际 " + api.formatDuration(3730000));
 }
 
-/* ═══════ 1.5 评分归一：淘汰玩家归 0 ═══════ */
+/* ═══════ 1.5 评分断线：淘汰玩家之后不再出点 ═══════ */
 {
-  const fn = grab("function zeroDeadRatingPoints(", "function drawRatingChart(");
-  const zeroDead = new Function(fn + "; return zeroDeadRatingPoints;")();
+  const fn = grab("function ratingPointsUntilElimination(", "function drawRatingChart(");
+  const ratingPoints = new Function(fn + "; return ratingPointsUntilElimination;")();
 
   // 1 号在第二步被清空；他的评分从 -500 一路往上爬
   const hist = [
@@ -148,17 +148,24 @@ function grab(startMarker, endMarker) {
     { snapshot: { "0": { pieces: 5, points: 6 }, "1": { pieces: 0, points: 0 } }, rating: [20, -500] },
     { snapshot: { "0": { pieces: 6, points: 8 }, "1": { pieces: 0, points: 0 } }, rating: [30, -450] },
   ];
-  const pts = zeroDead(hist);
+  const pts = ratingPoints(hist);
   if (JSON.stringify(pts[0]) !== JSON.stringify([10, -5]))
-    errs.push("评分归一：还活着的玩家不该被改动");
-  if (pts[1][1] !== 0 || pts[2][1] !== 0)
-    errs.push("评分归一：淘汰玩家（pieces=0）的评分必须强制为 0");
-  if (pts[1][0] !== 20)
-    errs.push("评分归一：在场的玩家分数要原样保留");
-  // 缺评分/缺快照的步保持 null，不能凭空造出 0 点
+    errs.push("评分断线：还活着的玩家不该被改动");
+  if (pts[1][1] !== null || pts[2][1] !== null)
+    errs.push("评分断线：淘汰玩家（pieces=0）之后不能再出点");
+  if (pts[1][0] !== 20 || pts[2][0] !== 30)
+    errs.push("评分断线：在场的玩家分数要原样保留");
+  // 初始局面所有人 0 子，不能被当成淘汰
+  const opening = [
+    { snapshot: { "0": { pieces: 0, points: 0 }, "1": { pieces: 0, points: 0 } }, rating: [0, 0] },
+    { snapshot: { "0": { pieces: 1, points: 1 }, "1": { pieces: 1, points: 1 } }, rating: [5, 5] },
+  ];
+  if (JSON.stringify(ratingPoints(opening)[0]) !== JSON.stringify([0, 0]))
+    errs.push("评分断线：初始 0 子不应被误判为淘汰");
+  // 缺评分的步保持 null，不能凭空造出点
   const sparse = [{ snapshot: { "0": { pieces: 1, points: 1 } }, rating: null }];
-  if (zeroDead(sparse)[0] !== null)
-    errs.push("评分归一：没有评分的步应保持 null");
+  if (ratingPoints(sparse)[0] !== null)
+    errs.push("评分断线：没有评分的步应保持 null");
 }
 
 /* ═══════ 2. 淘汰顺序 ═══════ */

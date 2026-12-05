@@ -5971,24 +5971,34 @@ function drawLineChart(canvas,history,colorNames,colors,valueKey){
 
 /// 场面评分折线：每人不一条线，y 轴可正可负（评分是相对值）。
 /// 不和 drawLineChart 合并 —— 那个按「非负累加量」画，负分会被截到 0。
-/// 把历史里每一步的评分数组取出来，淘汰玩家（快照 pieces 为 0）一律归 0。
-/// 引擎现在算分时就给 0，但老记录里存的是「全部对手棋子都算威胁」得到的
-/// 负大数，直接画会凭空掉到谷底。归一后新旧记录表现一致。
-function zeroDeadRatingPoints(history){
+/// 把历史里每一步的评分数组取出来；玩家被淘汰（棋子归 0）后不再给点，
+/// 曲线停在出局那一步，而不是掉到 0 拉出一条假谷底。
+/// 只在「曾经有子、随后变 0」时判定淘汰，避免初始局面（所有人 0 子）被误判。
+function ratingPointsUntilElimination(history){
   const out=[];
+  const seen=new Set();
+  const dead=new Set();
   for(let i=0;i<history.length;i++){
     const r=history[i]&&history[i].rating;
     const snap=history[i]&&history[i].snapshot;
+    if(snap){
+      for(const pidStr in snap){
+        const d=snap[pidStr];
+        if(!d||typeof d.pieces!=='number')continue;
+        const pid=parseInt(pidStr,10);
+        if(d.pieces>0)seen.add(pid);
+        else if(seen.has(pid))dead.add(pid);
+      }
+    }
     out.push(Array.isArray(r)?r.map(function(v,p){
-      const d=snap&&snap[String(p)];
-      return (d&&d.pieces===0)?0:v;
+      return dead.has(p)?null:v;
     }):null);
   }
   return out;
 }
 function drawRatingChart(canvas, history, colorNames, colors){
   if(!canvas) return;
-  const pts = zeroDeadRatingPoints(history);
+  const pts = ratingPointsUntilElimination(history);
   // 只统计真实数字：缺失步的 null 不能当成 0 参与坐标轴（否则曲线被压扁）
   const valid = pts.filter(function(a){ return Array.isArray(a) && a.some(function(v){ return typeof v === 'number'; }); });
   if(valid.length < 2) return;
