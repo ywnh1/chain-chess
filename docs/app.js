@@ -6535,6 +6535,7 @@ function openReplay(cfg){
     cells:null,
     curPlayer:0,
     playing:false,
+    dragging:false,
     token:0,
     speed:1,
     ck:new Map(),                  // checkpoint: step -> board 克隆（每 100 步）
@@ -6572,7 +6573,19 @@ function openReplay(cfg){
     const label=document.getElementById('rpStepLabel');
     if(label)label.textContent=this.value+' / '+_rp.total;
   };
-  slider.onchange=function(){rpSeek(this.value)};
+  // 拖动中只预览步数，松开后一次性跳转：部分 WebView 会在拖动过程中反复触发
+  // change，每次 seek 都把滑块拉回中间值，看起来就是「回闪」。
+  const endDrag=function(){
+    if(!_rp||!_rp.dragging)return;
+    _rp.dragging=false;
+    const s=document.getElementById('rpSlider');
+    if(s)rpSeek(s.value);
+  };
+  slider.onpointerdown=function(){if(_rp)_rp.dragging=true;};
+  slider.ontouchstart=function(){if(_rp)_rp.dragging=true;};
+  slider.onpointerup=endDrag;
+  slider.ontouchend=endDrag;
+  slider.onchange=function(){if(_rp&&_rp.dragging)return;rpSeek(this.value)};
   rpBuildTicks();
   rpRenderPlayers();
   rpRenderBoard(true);
@@ -6691,10 +6704,11 @@ async function rpGoTo(target, animate){
   if(target>_rp.total)target=_rp.total;
   if(target<0)target=0;
   if(target===_rp.step)return;   // 已在目标步：无需操作
-  // 后退：从最近 checkpoint 重建（不渲染，待推进到目标后一次渲染）
-  if(target<_rp.step){
-    let from=0;
-    for(const[k]of _rp.ck){if(k<=target&&k>from)from=k;}
+  // 后退，或非动画的远跳：从最近 checkpoint 重建（不渲染，待推进到目标后一次渲染）。
+  // 前进也利用 checkpoint，长局拖到后半段时不用从当前步一路重放。
+  let from=0;
+  for(const[k]of _rp.ck){if(k<=target&&k>from)from=k;}
+  if(target<_rp.step||(!animate&&from>_rp.step)){
     if(from===0){
       _rp.board=mkBoard(_rp.size,_rp.cols||_rp.size,_rp.shapeCells);
       _rp.curPlayer=0;
@@ -6727,7 +6741,7 @@ async function rpGoTo(target, animate){
       _rp.board=r.board;
       _rp.curPlayer=mv.player;
       _rp.step=k;
-      if(k%100===0)_rp.ck.set(k,cloneBoard(_rp.board));
+      if(k%25===0)_rp.ck.set(k,cloneBoard(_rp.board));
       if(animate){
         // 恒定无落子动画：逐步渲染棋盘，让播放有过程感
         rpRenderBoard(true);
@@ -6800,16 +6814,19 @@ function rpTogglePlay(){
   rpUpdateUI();
   rpPlayLoop();
 }
-/** 进度条拖动 */
+/** 进度条跳转（拖动松手、键盘、点击轨道都走这里） */
 async function rpSeek(val){
   if(!_rp)return;
   const target=parseInt(val,10)||0;
   _rp.playing=false;
   rpCancel();
+  const token=_rp.token;
   // 前进/后退统一走 rpGoTo（内部按需从 checkpoint 重建，非动画模式只渲染最终状态）
   // 必须 await 完成后再更新 UI：rpGoTo 会先把 _rp.step 设为 checkpoint/0 再逐步推进，
   // 若提前调用 rpUpdateUI()，进度条会被拉到中间值（先跳回先前位置再跳向目标）
   await rpGoTo(target,false);
+  // 期间又拖了一次或关掉了回放：旧结果不能再写回 UI，否则就是「回闪」
+  if(!_rp||_rp.token!==token)return;
   rpUpdateUI();
 }
 
