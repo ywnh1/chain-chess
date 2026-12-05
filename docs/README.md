@@ -16,7 +16,7 @@ docs/                                 # 本目录（PWA 独立构建）
 ├── audio/                            # 音效资源
 ├── pkg/                              # WASM 引擎产物（wasm-pack 构建，需提交）
 │   ├── chain_chess_engine.js         #   web target glue
-│   └── chain_chess_engine_bg.wasm    #   约 3.7 MB（含内嵌 XGBoost 模型）
+│   └── chain_chess_engine_bg.wasm    #   约 3.6 MB（含内嵌 XGBoost 模型）
 ├── wasm/                             # WASM 宿主层（Rust crate，只做 wasm-bindgen 导出）
 │   ├── src/lib.rs                    #   JSON 进出的导出命令 + PWA 侧测试
 │   └── vendor/alpha_beta_pruning/    #   vendor 化（rayon 改为可选 feature）
