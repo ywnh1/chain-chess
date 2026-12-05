@@ -385,14 +385,7 @@
 
       <div class="about-card" style="cursor:pointer" onclick="Router.navigate('about-ai')">
         <div class="form-row">
-          <label style="flex:1">AI 介绍</label>
-          <span style="color:var(--dim)">→</span>
-        </div>
-      </div>
-
-      <div class="about-card" style="cursor:pointer" onclick="Router.navigate('about-benchmark')">
-        <div class="form-row">
-          <label style="flex:1">AI 性能评测</label>
+          <label style="flex:1">关于 AI</label>
           <span style="color:var(--dim)">→</span>
         </div>
       </div>
@@ -599,7 +592,7 @@
         <p style="font-size:.82rem;line-height:1.7;margin:0">
           <strong>Rust AI 引擎</strong>：三种算法（策略 / A-B / PVS），桌面端 Rayon 多核并行，PWA 端跑 WASM<br>
           <strong>ML 评估模型</strong>：位置权重 + 邻居威胁评分 + 爆发势能，内置 XGBoost 模型<br>
-          <strong>AI 性能评测</strong>：360 局两两对战（含异形棋盘），A-B 75.6% / PVS 60.0% 胜率<br>
+          <strong>关于 AI</strong>：三种算法的思路 + 360 局实战成绩（A-B 78.8% / PVS 48.3% / 策略 22.9%）<br>
           <strong>设备性能检测</strong>：WebView FPS 压力测试 + AI 计算基准（50 局）<br>
           <strong>中断恢复</strong>：异常退出自动保存，历史页一键继续<br>
           <strong>结算图表</strong>：棋子数和点数双折线图，可全屏、可双指缩放<br>
@@ -634,7 +627,7 @@
   <div id="about-ai" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
     <div class="about-scroll">
-      <h2>AI 介绍</h2>
+      <h2>关于 AI</h2>
 
       <div class="about-card">
         <p style="margin-bottom:12px;font-size:.85rem;line-height:1.7">连锁棋有 <strong>三种
@@ -660,7 +653,7 @@
 
         <h3 class="ai-alg-title" style="color:var(--accent2)">PVS NegaMax · 精炼剪枝</h3>
         <p class="ai-alg-desc">Principal Variation Search（主变例搜索）：先假定最优走法排在第一，后面的走法用<strong>零窗口（Null
-            Window）</strong>快试一下，要么马上证明它不如第一位，要么重搜。360 局两两对战里（ML 评估 · 深度 2 · 含异形棋盘），PVS 拿到 60.0%，A-B 是 75.6%；规则棋盘上两者接近，形状越不规则，PVS 的剪枝越容易误判，详见「AI 性能评测」。</p>
+            Window）</strong>快试一下，要么马上证明它不如第一位，要么重搜。360 局两两对战里（ML 评估 · 深度 2 · 含异形棋盘），A-B 总胜率 78.8%，PVS 48.3%；形状越不规则，PVS 的剪枝越容易误判，详见下方「实测成绩」。</p>
         <div class="ai-alg-detail" style="background:rgba(95,195,195,.06)">
           <strong style="color:var(--accent2)">Killer 启发</strong> 每层记录两条杀招走法 · <strong
             style="color:var(--accent2)">History 启发</strong> 全局走法成功率表<br>
@@ -673,15 +666,9 @@
           早期版本还有一档 MCTS（蒙特卡洛树搜索），评测里长期只有 13% 左右的胜率，明显低于其他三种，已在游戏内移除，也不再参与默认评测。
         </p>
       </div>
-    </div>
-  </div>
 
-  <!-- About Changelog page (二级) -->
-        <div id="about-benchmark" class="screen">
-    <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>AI 性能评测</h2>
-
+      <h3 class="teach-group">实测成绩</h3>
+      <!-- BENCH:BEGIN 由 tauri/tests/gen_report_html.py 生成 -->
       <div class="about-card">
         <h3 style="font-size:1.05rem;margin-bottom:8px">AI 实力测试（360 局）</h3>
         <p style="font-size:.82rem;color:var(--dim);line-height:1.7;margin:0">
@@ -947,9 +934,10 @@
             </tr>
           </table>
         </details>
-      </div>    </div>
+      </div>
+      <!-- BENCH:END -->
+    </div>
   </div>
-
 
 
   <div id="about-rules" class="screen">

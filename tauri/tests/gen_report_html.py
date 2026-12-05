@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""从 ai_report.json 生成应用内「AI 性能评测」页的 HTML 片段。
+"""从 ai_report.json 生成应用内「关于 AI」页的实测成绩区。
 
 页面里的数字原先全是手写的，换一次模型或改一次口径就得手工改一百多处，
 改漏一处就会和实测数据对不上。这个脚本把整段内容都从数据生成，
@@ -396,10 +396,6 @@ def build_block(rows, cfg, model_note):
     capped_n = sum(1 for x in rows if is_capped(x))
 
     parts = [
-        '  <div id="about-benchmark" class="screen">\n',
-        '    <button class="back glass-btn" onclick="Router.back()">← 返回</button>\n',
-        '    <div class="about-scroll">\n',
-        '      <h2>AI 性能评测</h2>\n\n',
         build_config_card(cfg, total, capped_n, use_ml, model_note, order),
         '\n',
         build_summary_card(rows, overall, order),
@@ -413,22 +409,20 @@ def build_block(rows, cfg, model_note):
         '\n',
         build_capped_card(rows),
         build_pair_cards(rows, cfg, order),
-        '    </div>\n',
-        '  </div>\n',
     ]
     return ''.join(p for p in parts if p)
 
 
+BENCH_BEGIN = '<!-- BENCH:BEGIN'
+BENCH_END = '<!-- BENCH:END -->'
+
+
 def find_block(s):
-    """定位 about-benchmark 整块（含结束标签）。"""
-    start = s.index('  <div id="about-benchmark" class="screen">')
-    # 结束标记：该块之后是下载/更新日志等下一个 screen
-    tail_markers = ['\n  <div id="about-changelog"', '\n  <div id="about-rules"']
-    ends = [s.index(m, start) for m in tail_markers if m in s[start:]]
-    end = min(ends)
-    # 回退到上一行空行，保证块边界整洁
-    while end > start and s[end - 1] == '\n':
-        end -= 1
+    """定位「关于 AI」页里由本脚本生成的实测成绩区（两个锚点之间）。"""
+    bi = s.index(BENCH_BEGIN)
+    start = s.index('\n', bi) + 1
+    end = s.index(BENCH_END)
+    end = s.rindex('\n', 0, end) + 1   # 退到 END 注释所在行的行首
     return start, end
 
 
@@ -463,7 +457,7 @@ def main():
     for path in TARGETS:
         s = open(path, encoding='utf-8').read()
         start, end = find_block(s)
-        s = s[:start] + '  ' + block + s[end:]
+        s = s[:start] + block.rstrip('\n') + '\n' + s[end:]
         open(path, 'w', encoding='utf-8').write(s)
         print(f'✅ {os.path.relpath(path, ROOT)} 已更新（{len(rows)} 局）')
 

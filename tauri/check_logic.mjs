@@ -595,9 +595,9 @@ function grab(startMarker, endMarker) {
 /* ═══════ 4.1.0：页面返回逻辑（侧滑与 ← 按钮都要原路返回） ═══════ */
 {
   // ① 二级页必须用函数式 back，而不是写死目标。
-  //    about-ai / about-benchmark 从「更多」进入，写死 'about' 会回错页。
+  //    about-ai 从「更多」进入，写死 'about' 会回错页。
   const mustBeDynamic = [
-    "about-ai", "about-benchmark", "about-license", "about-thirdparty",
+    "about-ai", "about-license", "about-thirdparty",
     "about-rules", "game-config", "about-changelog", "about",
   ];
   for (const page of mustBeDynamic) {
@@ -616,7 +616,7 @@ function grab(startMarker, endMarker) {
   if (/SWIPE_TABLE/.test(appJs)) {
     errs.push("返回逻辑：侧滑表应改为 SWIPE_SPECIAL + _resolveBack，不能保留写死的 SWIPE_TABLE");
   }
-  for (const page of ["about-ai", "about-benchmark", "about-license", "about-thirdparty"]) {
+  for (const page of ["about-ai", "about-license", "about-thirdparty"]) {
     const re = new RegExp("'" + page + "'\\s*:\\s*\\(\\)\\s*=>\\s*Router\\.switchPage");
     if (re.test(appJs)) errs.push("返回逻辑：侧滑仍把 " + page + " 硬编码到别的页面");
   }

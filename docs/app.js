@@ -1191,11 +1191,6 @@ Router.register('about-thirdparty', {
   enter() { document.body.style.background=''; },
   leave() {}
 });
-Router.register('about-benchmark', {
-  back() { return Router.getPrev() || 'about'; },
-  enter() { document.body.style.background='' },
-  leave() {}
-});
 
 Router.register('device-bench', {
   back: 'settings',
@@ -6459,7 +6454,7 @@ window.addEventListener('popstate',()=>{
     // 侧滑返回：只有「需要做动作而不只是换页」的场景才单列，
     // 其余一律走 Router 的 back 声明（支持函数，能原路返回）。
     //
-    // 以前这里是一张写死的表，把 about-ai / about-benchmark 目标钉成
+    // 以前这里是一张写死的表，把 about-ai 目标钉成
     // 'about'。这两个页面后来挪到了「更多」下，从那里进去再侧滑，
     // 就莫名其妙回到「关于」——正是这张表造成的。
     const SWIPE_SPECIAL = {

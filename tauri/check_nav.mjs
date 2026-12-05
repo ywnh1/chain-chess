@@ -4,7 +4,7 @@ import { resolve } from "path";
 // 页面返回逻辑自检：从真实源码里解析每个页面的 back 声明，
 // 逐条验证「从哪进就回哪」。
 //
-// 为什么需要：about-ai / about-benchmark 从「更多」进入，但 back 曾写死成
+// 为什么需要：about-ai 从「更多」和「关于」都能进入，但 back 曾写死成
 // 'about'，用户侧滑返回时会莫名其妙跑到「关于」页。这类问题语法检查
 // 发现不了，只有把导航跑一遍才看得出来。
 //
@@ -39,7 +39,6 @@ console.log("解析页面:", parsed, "/", regs.length);
 
 const cases = [
   ["settings", "about-ai", "settings"],
-  ["settings", "about-benchmark", "settings"],
   ["settings", "about-rules", "settings"],
   ["settings", "about-changelog", "settings"],
   ["settings", "about", "settings"],
