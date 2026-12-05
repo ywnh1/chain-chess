@@ -1474,7 +1474,9 @@
     <div id="rpPlayers" class="player-bar"></div>
     <div class="replay-controls">
       <div class="rp-row">
+        <button class="glass-btn" id="rpPrevBtn" onclick="rpStepBy(-1)" title="上一步" aria-label="上一步">⏮</button>
         <button class="glass-btn primary" id="rpPlayBtn" onclick="rpTogglePlay()" title="暂停/播放">▶</button>
+        <button class="glass-btn" id="rpNextBtn" onclick="rpStepBy(1)" title="下一步" aria-label="下一步">⏭</button>
         <span class="rp-step-label" id="rpStepLabel">0 / 0</span>
       </div>
       <input type="range" id="rpSlider" min="0" max="0" value="0" aria-label="回放进度">

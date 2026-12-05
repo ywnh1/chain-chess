@@ -8070,6 +8070,17 @@ function rpUpdateUI(){
     playBtn.textContent=_rp.playing?'⏸':'▶';
     playBtn.classList.toggle('playing',_rp.playing);
   }
+  const prevBtn=document.getElementById('rpPrevBtn');
+  if(prevBtn)prevBtn.disabled=_rp.step<=0;
+  const nextBtn=document.getElementById('rpNextBtn');
+  if(nextBtn)nextBtn.disabled=_rp.step>=_rp.total;
+}
+/** 上一步/下一步：先暂停，再跳到相邻步 */
+async function rpStepBy(delta){
+  if(!_rp)return;
+  const target=Math.max(0,Math.min(_rp.total,_rp.step+delta));
+  if(target===_rp.step)return;
+  await rpSeek(target);
 }
 function rpReadSpeed(){
   const s=document.querySelector('#rpSpeedGroup .gb.selected');
