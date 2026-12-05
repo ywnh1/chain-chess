@@ -23,8 +23,8 @@ tauri/src-tauri/
   两格连成邻居，直线距离会骗人），首子等级取「本格阈值 − 1」（降级边界下边缘格阈值
   更低，硬编码会让首子超临界、AI 无棋可走）
 - **评估函数**：`--ml`（默认）走 XGBoost 模型，`--no-ml` 走手写规则；策略不用评估函数
-- **口径**：应用内「AI 性能评测」页对应 `--quick`（5 形状 × 4 边界 × 3 阈值 × 6 配对 × 1 局 = 360 局）。
-  页面内容由 `gen_report_html.py` 从 `ai_report.json` 生成，改了报告格式或重跑数据后执行一次即可
+- **口径**：应用内「关于 AI → 实测成绩」对应 `--quick`（5 形状 × 4 边界 × 3 阈值 × 6 配对 × 1 局 = 360 局）。
+  实测成绩区由 `gen_report_html.py` 从 `ai_report.json` 生成，改了报告格式或重跑数据后执行一次即可
 
 ## 使用
 
@@ -68,7 +68,7 @@ python3 tests/ai_strength.py --out report.md --out-json data.json    # 自定义
 | `--out` | tests/ai_report.md | Markdown 报告路径 |
 | `--out-json` | tests/ai_report.json | 对局数据 JSON（供图表/分析） |
 
-## 刷新应用内评测页
+## 刷新应用内「关于 AI」实测成绩
 
 页面里的数字全部由数据生成，重跑对局后执行：
 
