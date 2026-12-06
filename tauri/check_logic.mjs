@@ -928,7 +928,7 @@ function grab(startMarker, endMarker) {
   // 作弊开关必须真的接到这条链上：配置页开关 → cheatEnabled → 顶栏按钮。
   // 只在「配置里勾了开启」时按钮才出现，联机一律强制关闭。
   const gcDefault = grab("const GAME_CONFIG_DEFAULT = {", "function getGameConfigs(");
-  if (!/cheat:\s*false/.test(gcDefault)) errs.push("作弊开关：默认配置应默认关闭（cheat: false）");
+  if (!/cheat:\s*true/.test(gcDefault)) errs.push("作弊开关：默认配置应默认开启（cheat: true）");
   const readDom = grab("function readGameConfigFromDom(", "function applyGameConfigToDom(");
   if (!readDom.includes("enableCheatGroup")) errs.push("作弊开关：配置页读取漏了 enableCheatGroup");
   if (!/cheat:\s*getSelStr\('enableCheatGroup'\)\s*===\s*'true'/.test(readDom))
@@ -949,6 +949,21 @@ function grab(startMarker, endMarker) {
   if (!/cheatEnabled: !!cheatEnabled/.test(appJs)) errs.push("作弊开关：断点存档应保存开关状态");
   if (!/cheatEnabled = !!saved\.cheatEnabled/.test(appJs)) errs.push("作弊开关：继续游戏应恢复开关状态");
   if (!/cheatEnabled=!!c\.cheat/.test(appJs)) errs.push("作弊开关：再来一局应沿用开关状态");
+  // 旧版本默认关：草稿里存的 false 是当时的默认值，升级后要抬成开启
+  if (!/cheatDefaultOn!==true/.test(appJs)) errs.push("作弊开关：缺少旧默认值的一次性迁移");
+}
+
+/* ═══════ 作弊面板的样式必须真的在（曾经只写了 HTML，没写 CSS） ═══════ */
+{
+  for (const name of ["public/style.css", "style.css"]) {
+    const path = name === "style.css"
+      ? resolve(import.meta.dirname, "..", "docs", "style.css")
+      : resolve(import.meta.dirname, "public", "style.css");
+    const css = readFileSync(path, "utf-8");
+    for (const sel of ["#cheatBtn{", ".cheat-modal{", ".cheat-warn{", ".cheat-player{", ".cheat-act{"]) {
+      if (!css.includes(sel)) errs.push("作弊样式：" + name + " 缺少 " + sel);
+    }
+  }
 }
 
   if (errs.length > before) {

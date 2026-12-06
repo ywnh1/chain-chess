@@ -410,20 +410,54 @@
 
   <!-- 作弊面板（仅本地对局） -->
   <div id="cheatModal" class="modal">
-    <div class="modal-inner">
-      <h3>作弊</h3>
-      <p class="cheat-note">仅本地对局可用。每一步作弊都会写进回放，回放时会标出来。</p>
-      <div class="form-row" style="display:block">
-        <label style="display:block;margin-bottom:6px">选中玩家</label>
-        <div id="cheatPlayerBtns" class="alg-mini" style="flex-wrap:wrap;gap:4px"></div>
+    <div class="modal-inner cheat-modal">
+      <div class="cheat-head">
+        <span class="cheat-head-icon" aria-hidden="true">🛠</span>
+        <h3>作弊面板</h3>
       </div>
-      <div class="cheat-actions">
-        <button class="glass-btn" onclick="cheatRevive()">复活选中玩家</button>
-        <button class="glass-btn" onclick="cheatBeginPick('place')">在空白处落子</button>
-        <button class="glass-btn" onclick="cheatBeginPick('convert')">把棋子转化为选中玩家</button>
-        <button class="glass-btn" onclick="cheatForceTurn()">强行轮到选中玩家</button>
-        <button class="glass-btn" onclick="cheatBeginPick('erase')">清空指定格子</button>
+
+      <div class="cheat-warn" role="note">
+        <span class="cheat-warn-icon" aria-hidden="true">⚠</span>
+        <div>
+          <strong>会破坏对局流程与平衡</strong>
+          <p>作弊会打乱回合顺序和棋子归属，胜负判定、局内排名与评分都可能因此失真。建议只在演示、复盘或救场时使用，正常对局请保持关闭。</p>
+        </div>
       </div>
+
+      <div class="cheat-section">
+        <div class="cheat-section-title">1 · 选中玩家</div>
+        <div id="cheatPlayerBtns" class="cheat-players" role="group" aria-label="选中要作弊的玩家"></div>
+        <p class="cheat-section-hint">复活、落子、转化、换人、清空都作用于这里选中的人。</p>
+      </div>
+
+      <div class="cheat-section">
+        <div class="cheat-section-title">2 · 选择操作</div>
+        <div class="cheat-actions">
+          <button type="button" class="cheat-act" onclick="cheatRevive()">
+            <span class="cheat-act-icon" aria-hidden="true">♻</span>
+            <span class="cheat-act-body"><b>复活选中玩家</b><small>移出淘汰名单，并在远处的空格补一颗临界子</small></span>
+          </button>
+          <button type="button" class="cheat-act" onclick="cheatBeginPick('place')">
+            <span class="cheat-act-icon" aria-hidden="true">＋</span>
+            <span class="cheat-act-body"><b>在空白处落子</b><small>像开局第一子那样，在空格直接放一颗</small></span>
+          </button>
+          <button type="button" class="cheat-act" onclick="cheatBeginPick('convert')">
+            <span class="cheat-act-icon" aria-hidden="true">⇄</span>
+            <span class="cheat-act-body"><b>把棋子转化为选中玩家</b><small>点任意一颗棋子，改归选中玩家，等级不变</small></span>
+          </button>
+          <button type="button" class="cheat-act" onclick="cheatForceTurn()">
+            <span class="cheat-act-icon" aria-hidden="true">↻</span>
+            <span class="cheat-act-body"><b>强行轮到选中玩家</b><small>跳过当前回合，直接把出手权交给他</small></span>
+          </button>
+          <button type="button" class="cheat-act danger" onclick="cheatBeginPick('erase')">
+            <span class="cheat-act-icon" aria-hidden="true">✕</span>
+            <span class="cheat-act-body"><b>清空指定格子</b><small>点任意一颗棋子，把它从棋盘上抹掉</small></span>
+          </button>
+        </div>
+      </div>
+
+      <p class="cheat-foot">每一步作弊都会写进对局历史，回放到那一步会标出「本步为作弊」，之后按作弊后的局面继续播放。联机对局不可用。</p>
+
       <div class="modal-actions">
         <button class="glass-btn" onclick="closeCheatModal()">关闭</button>
       </div>
@@ -1245,7 +1279,7 @@
 
       <div class="about-card">
         <h3>作弊（仅本地对局）</h3>
-        <p>先在「游戏配置 → 作弊模式」里选「开启」，本地对局顶栏才会出现「🛠 作弊」按钮；联机对局没有这个按钮。面板里先选玩家，再点操作：</p>
+        <p>「游戏配置 → 作弊模式」默认开启，本地对局顶栏会出现「🛠 作弊」按钮（不想用可以关掉）。联机对局没有这个按钮。面板顶部会提示它会破坏对局流程与平衡；面板里先选玩家，再点操作：</p>
         <ul>
           <li><strong>复活选中玩家</strong>：把他从淘汰名单移回来，并在离现有棋子较远的空格补一颗临界子（棋盘已满就只恢复存活状态）</li>
           <li><strong>在空白处落子</strong>：选完后点棋盘上的空格，按开局首子的等级放一颗</li>
@@ -1666,11 +1700,11 @@
         <label>作弊模式<button type="button" class="hint-btn" onclick="openHint('cheat-mode')"
             aria-label="作弊模式说明">!</button></label>
         <div id="enableCheatGroup" class="btn-group">
-          <button class="gb" data-value="true">开启</button>
-          <button class="gb selected" data-value="false">关闭</button>
+          <button class="gb selected" data-value="true">开启</button>
+          <button class="gb" data-value="false">关闭</button>
         </div>
         <p id="enableCheatDesc" style="font-size:.72rem;color:var(--dim);margin:2px 0 0 0;line-height:1.4">
-          默认关闭。开启后对局页才显示「🛠 作弊」按钮，只能改本地对局，且每一步都会写进回放。</p>
+          默认开启。开着时对局页显示「🛠 作弊」按钮，只能改本地对局；它会打乱回合与棋子归属，正常对局建议关闭。每一步都会写进回放。</p>
       </div>
 
       <div class="form-row">
@@ -1739,7 +1773,7 @@
         <button id="fastFinishBtn" onclick="confirmFastFinish()" style="display:none" title="场上只剩 AI 时直接算出终局结果">⚡
           一键终局</button>
         <button id="aiHelpBtn" onclick="openAiHelpModal()" title="让 AI 给出当前一步的走法建议">💡 建议</button>
-        <button id="cheatBtn" onclick="openCheatModal()" style="display:none" title="仅本地对局可用">🛠 作弊</button>
+        <button id="cheatBtn" onclick="openCheatModal()" style="display:none" title="仅本地对局可用 · 会打乱局面与平衡">🛠 作弊</button>
       </div>
     </div>
     <div id="cheatHint" class="cheat-hint" style="display:none"></div>

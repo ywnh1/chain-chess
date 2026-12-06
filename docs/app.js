@@ -186,6 +186,20 @@ async function loadSettings(){
     const s=await tauriInvoke('load_settings');
     if(s)appSettings={theme:'system',vibrate:true,soundTheme:'classic',dogBarkMode:'long',orbs:true,bgFollow:true,customSounds:[],...s};
   }catch(e){}
+  // 作弊开关改为默认开启。旧版本默认关，草稿/预设里存的 false 是当时的默认值，
+  // 不是用户主动关的 —— 一次性抬成 true；之后用户在配置页关掉会保留。
+  if(appSettings.cheatDefaultOn!==true){
+    if(Array.isArray(appSettings.gameConfigs)){
+      appSettings.gameConfigs=appSettings.gameConfigs.map(function(c){
+        return Object.assign({},c,{cheat:true});
+      });
+    }
+    if(appSettings.gameConfigDraft&&typeof appSettings.gameConfigDraft==='object'){
+      appSettings.gameConfigDraft=Object.assign({},appSettings.gameConfigDraft,{cheat:true});
+    }
+    appSettings.cheatDefaultOn=true;
+    saveSettings();
+  }
   settingsLoaded=true;
   applyTheme(appSettings.theme);
   applyOrbs();
@@ -4242,8 +4256,19 @@ function renderCheatPlayerBtns(){
   for(let p=0;p<maxPlayers;p++){
     const b=document.createElement('button');
     b.type='button';
-    b.className='am-btn'+(p===cheatSelPlayer?' selected':'');
-    b.textContent=getPlayerLabel(p)+(eliminatedPlayers.has(p)?'（已淘汰）':'');
+    b.className='cheat-player'+(p===cheatSelPlayer?' selected':'');
+    const dot=document.createElement('span');
+    dot.className='cheat-player-dot';
+    dot.style.background=COLORS[p]||'#888';
+    b.appendChild(dot);
+    // 名字可能来自局域网对端：只用 textContent 插入
+    b.appendChild(document.createTextNode(getPlayerLabel(p)));
+    if(eliminatedPlayers.has(p)){
+      const tag=document.createElement('span');
+      tag.className='cheat-player-tag';
+      tag.textContent='已淘汰';
+      b.appendChild(tag);
+    }
     b.onclick=(function(pid){return function(){
       cheatSelPlayer=pid;
       renderCheatPlayerBtns();
@@ -5579,7 +5604,7 @@ const GAME_CONFIG_DEFAULT = {
   id: 'default', name: '标准',
   borderMode: 'default', capMode: '4', capStyle: 'one-two', winCondition: 'last',
   rankMetric: 'ml',
-  cheat: false,
+  cheat: true,   // 默认开启：本地对局顶栏直接给出「🛠 作弊」
 };
 
 function getGameConfigs(){
@@ -5916,8 +5941,9 @@ const HINTS = {
     title: '作弊模式是什么',
     body:
       '<p>给本地对局开一个「🛠 作弊」按钮，用来临时改局面：复活已淘汰的玩家、在空白处长棋子、把棋子转化给指定玩家、强行换人、清空格子。</p>'+
+      '<p class="hint-tip">它会打乱回合顺序和棋子归属，胜负与评分都可能失真 —— 正常对局建议关闭。</p>'+
       '<ul>'+
-      '<li><strong>默认关闭</strong>：关着的时候对局页不显示这个按钮</li>'+
+      '<li><strong>默认开启</strong>：开着的时候对局页显示这个按钮，可以在配置里关掉</li>'+
       '<li><strong>只在本地对局可用</strong>：联机对局没有，因为只改本机棋盘会让两端对不上</li>'+
       '<li><strong>每一步都留痕</strong>：作弊写进对局历史，回放到那一步会标出「本步为作弊」，之后按作弊后的局面继续播放</li>'+
       '</ul>'+
