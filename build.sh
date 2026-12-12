@@ -129,11 +129,13 @@ for k in range(start, len(h)):
 if end < 0:
     print('WARN'); sys.exit(0)
 entry = h[start:end]
-mz = re.search(r"zh:\s*'([^']*)'", entry)
-me = re.search(r"en:\s*'([^']*)'", entry)
+# 单引号或双引号都要认：英文说明里常出现撇号，写双引号更安全。
+mz = re.search(r'''zh:\s*(?:'([^']*)'|"([^"]*)")''', entry)
+me = re.search(r'''en:\s*(?:'([^']*)'|"([^"]*)")''', entry)
 if not mz or not me:
     print('WARN'); sys.exit(0)
-zh, en = mz.group(1).strip(), me.group(1).strip()
+zh = (mz.group(1) if mz.group(1) is not None else mz.group(2)).strip()
+en = (me.group(1) if me.group(1) is not None else me.group(2)).strip()
 if not zh or not en:
     print('WARN'); sys.exit(0)
 d = json.load(open('update.json', encoding='utf-8'))
