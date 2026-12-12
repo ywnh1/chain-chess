@@ -1,8 +1,8 @@
 {
-  "version": "4.1.3",
+  "version": "4.1.4",
   "notes": "Fixed player ranking on history detail pages disagreeing with the result screen, and eliminated players no longer show a crashing position rating (now pinned to 0); the result screen and pause screen now show the play time of this game, excluding pauses, backgrounding and time away between sessions",
   "notes_zh": "修复历史记录页玩家排名与结算页不一致、已淘汰玩家的局面评分掉到谷底（现固定为 0）；结算页与暂停页新增本局用时，暂停、切后台、退出继续都不计入",
-  "pub_date": "2026-12-02T00:00:00Z",
+  "pub_date": "2026-12-12T00:00:00Z",
   "platforms": {
     "android": {
       "url": "https://ywnh1.free.leoi.org",
