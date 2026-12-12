@@ -1,7 +1,7 @@
 {
   "version": "4.1.4",
-  "notes": "Fixed player ranking on history detail pages disagreeing with the result screen, and eliminated players no longer show a crashing position rating (now pinned to 0); the result screen and pause screen now show the play time of this game, excluding pauses, backgrounding and time away between sessions",
-  "notes_zh": "修复历史记录页玩家排名与结算页不一致、已淘汰玩家的局面评分掉到谷底（现固定为 0）；结算页与暂停页新增本局用时，暂停、切后台、退出继续都不计入",
+  "notes": "New cheat panel for local games (revive a player, drop a piece on empty cells, convert pieces, force a turn, clear a cell), every step recorded in the replay and marked there, switchable in game config; replay gains previous and next step buttons and the progress bar no longer flashes back while dragging; rating lines of eliminated players now stop at elimination instead of sinking to zero; the AI intro and benchmark pages merged into a single About AI page",
+  "notes_zh": "新增本地对局作弊面板（复活玩家、空白落子、转化棋子、强行换人、清空格子），每一步写进回放并标出，可在游戏配置里开关；回放新增上一步/下一步、拖动进度条不再回闪；淘汰玩家的评分曲线改为断线；AI 介绍与性能评测合并为「关于 AI」",
   "pub_date": "2026-12-12T00:00:00Z",
   "platforms": {
     "android": {
