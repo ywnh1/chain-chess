@@ -22,6 +22,12 @@
 
 同一份代码出三种形态：**Windows / Linux 桌面版、Android 应用**（Rust 引擎 + 多核并行）和**浏览器 PWA**（引擎编译成 WASM）。不依赖服务器，本地就能开局；联机走局域网直连。
 
+<p align="center">
+  <a href="https://b23.tv/QpqzJiw" title="连锁棋 Chain Chess 宣传视频">
+    <img src="docs/chainchess-promo.jpg" alt="点击播放：连锁棋 Chain Chess 宣传视频" width="720">
+  </a>
+</p>
+
 ---
 
 ## 目录

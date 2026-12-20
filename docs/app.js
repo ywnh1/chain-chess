@@ -1004,6 +1004,10 @@ const Router = {
   _registry: {},
   _current: null,
   _prev: null,
+  // 逻辑页面栈：只记真实页面层级（不含为安卓返回键垫的重复历史条目）。
+  // 后退时必须从栈里恢复「进入目标页之前的页面」，不能把刚离开的子页当成
+  // 新来源，否则「关于 → 许可证 → 返回关于 → 再返回」会反复跳回许可证。
+  _stack: [],
 
   register(id, config) {
     this._registry[id] = config;
@@ -1022,7 +1026,10 @@ const Router = {
       }
 
       // Update state
-      this._prev = this._current;
+      const from = this._current || 'welcome';
+      if (!this._stack.length) this._stack = [from];
+      this._prev = from;
+      this._stack.push(id);
       this._current = id;
 
       // Remove old leaving class, deactivate all, activate new
@@ -1062,7 +1069,13 @@ const Router = {
       if (this._current && this._registry[this._current]?.leave) {
         this._registry[this._current].leave();
       }
-      this._prev = this._current;
+      // 后退：把逻辑栈弹到目标页，恢复目标页当初的来源页
+      if (!this._stack.length) this._stack = [this._current || 'welcome'];
+      while (this._stack.length && this._stack[this._stack.length - 1] !== id) {
+        this._stack.pop();
+      }
+      if (!this._stack.length) this._stack = [id];
+      this._prev = this._stack.length > 1 ? this._stack[this._stack.length - 2] : null;
       this._current = id;
       document.querySelectorAll('.screen').forEach(e => e.classList.remove('leaving','active'));
       const el = document.getElementById(id);
@@ -1087,9 +1100,10 @@ const Router = {
   back() {
     const page = this._registry[this._current];
     if (page && page.back) {
-      this.navigate(typeof page.back === 'function' ? page.back() : page.back);
+      const target = typeof page.back === 'function' ? page.back() : page.back;
+      if (target && target !== this._current) this.switchPage(target);
     } else {
-      this.navigate('welcome');
+      if (this._current && this._current !== 'welcome') this.switchPage('welcome');
     }
   },
 
@@ -6666,10 +6680,12 @@ window.addEventListener('popstate',()=>{
   }
 
   if(!handled){
-    // 3) 退出确认弹窗 (ConfirmPopUp · 14) — 取消操作
-    var exitModal=document.getElementById('exitConfirm');
-    if(exitModal && exitModal.classList.contains('show')){
-      closeModal('exitConfirm');
+    // 3) 任意标准弹窗（退出应用 / 退出局域网对局 / 提示等）— 侧滑返回先取消它
+    var shownModals=document.querySelectorAll('.modal.show');
+    if(shownModals.length){
+      var topModal=shownModals[shownModals.length-1];
+      if(topModal.id) closeModal(topModal.id);
+      else topModal.classList.remove('show');
       handled = true;
     }
   }
@@ -7775,4 +7791,3 @@ function renderAiBenchReport(){
   dbEl('dbAiReport').innerHTML = html;
   showDeviceBenchView('aiReport');
 }
-

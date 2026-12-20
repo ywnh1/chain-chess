@@ -850,6 +850,29 @@
       margin-bottom: 16px
     }
 
+    /* 游戏介绍里的宣传视频：直接嵌入 B 站播放器，而不是单独的外链 */
+    .intro-video {
+      position: relative;
+      width: 100%;
+      max-width: 760px;
+      margin: 0 auto 16px;
+      padding-top: 56.25%;
+      border-radius: 16px;
+      overflow: hidden;
+      background: #000;
+      border: 1px solid rgba(255, 255, 255, .12);
+      box-shadow: 0 8px 30px rgba(0, 0, 0, .35)
+    }
+
+    .intro-video iframe {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      display: block
+    }
+
     .intro-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -1409,6 +1432,12 @@
               <path d="M12 8h.01M11 12h1v4h1" />
             </svg>关于游戏 <span>About</span></h2>
           <p class="intro-lead">♟ 你点下的每一颗棋子，都可能引爆整张棋盘。</p>
+          <div class="intro-video">
+            <iframe
+              src="https://player.bilibili.com/player.html?bvid=BV1qmUHz8E8S&amp;page=1&amp;high_quality=1&amp;danmaku=0"
+              title="连锁棋 Chain Chess 宣传视频" loading="lazy" allow="autoplay; fullscreen"
+              allowfullscreen></iframe>
+          </div>
           <div class="intro-grid">
             <div class="intro-item">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
