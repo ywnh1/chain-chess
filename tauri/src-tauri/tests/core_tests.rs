@@ -103,6 +103,9 @@ fn test_history_record_serde() {
         max_chain: MaxChain { player: Some(0), length: 5 },
         history: serde_json::Value::Null,
         player_types: vec!["pvs".to_string(), "alphabeta".to_string(), "human".to_string()],
+        ai_configs: [("0".to_string(), serde_json::json!({"algorithm": "pvs", "depth": 3}))]
+            .into_iter()
+            .collect(),
         killed_by: std::collections::HashMap::new(),
         eliminated_order: vec![2, 0],
         finished: Some(true),
@@ -113,6 +116,8 @@ fn test_history_record_serde() {
     assert_eq!(parsed.id, 1);
     assert_eq!(parsed.ai_algorithm, "alphabeta/d2,mcts/d3");
     assert_eq!(parsed.winner, Some(1));
+    assert_eq!(parsed.ai_configs["0"]["algorithm"], "pvs");
+    assert_eq!(parsed.ai_configs["0"]["depth"], 3);
 }
 
 #[test]

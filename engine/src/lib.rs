@@ -244,6 +244,10 @@ pub struct HistoryRecord {
     /// 历史详情页的类型标签靠它；缺了就只能显示「人类」。
     #[serde(default)]
     pub player_types: Vec<String>,
+    /// 每位 AI 座位的完整配置（algorithm / depth / evalKind 等）。
+    /// 只靠全局 aiAlgorithm 无法表达「多个 AI 混用不同算法/深度」。
+    #[serde(default)]
+    pub ai_configs: std::collections::HashMap<String, serde_json::Value>,
     /// 淘汰者映射 victim → killer。历史详情的「被谁淘汰」靠它。
     #[serde(default)]
     pub killed_by: std::collections::HashMap<String, usize>,

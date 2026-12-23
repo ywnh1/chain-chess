@@ -1091,6 +1091,14 @@ const Router = {
     this._registry[id] = config;
   },
 
+  /// 固定页会锁视口，body 不再承担外层滚动/padding；由页面自己的滚动容器负责底部安全区。
+  _setBodyFixed(id) {
+    try {
+      const page = this._registry[id];
+      document.body.classList.toggle('fixed-page', !!(page && page.fixed));
+    } catch (e) {}
+  },
+
   navigate(id, ...args) {
     const page = this._registry[id];
     if (!page || this._current === id) return;
@@ -1114,6 +1122,7 @@ const Router = {
       document.querySelectorAll('.screen').forEach(e => e.classList.remove('leaving','active'));
       const el = document.getElementById(id);
       if (el) el.classList.add('active');
+      this._setBodyFixed(id);
 
       // Enter new page
       if (page.enter) page.enter(...args);
@@ -1158,6 +1167,7 @@ const Router = {
       document.querySelectorAll('.screen').forEach(e => e.classList.remove('leaving','active'));
       const el = document.getElementById(id);
       if (el) el.classList.add('active');
+      this._setBodyFixed(id);
       if (page.enter) page.enter(...args);
       if (location.hash !== '#' + id) {
         history.pushState(null, "", "#" + id);
@@ -1226,8 +1236,16 @@ Router.register('gameSetup', {
 
 Router.register('history', {
   back: 'welcome',
+  fixed: true,
   enter() { document.body.style.background=''; loadHistoryList(); },
   leave() { if(_multiSelectActive)exitMultiSelect(); }
+});
+
+Router.register('history-rank', {
+  back: 'history',
+  fixed: true,
+  enter() { document.body.style.background=''; renderHistoryRankPage(); },
+  leave() {}
 });
 
 
@@ -1235,6 +1253,7 @@ Router.register('history', {
 
 Router.register('settings', {
   back: 'welcome',
+  fixed: true,
   enter() { document.body.style.background=''; renderSettingsPage(); },
   leave() {}
 });
@@ -1247,11 +1266,13 @@ Router.register('game', {
 
 Router.register('about', {
   back() { return Router.getPrev() || 'settings'; },   // 首页图标 / 更多 都能进
+  fixed: true,
   enter() { document.body.style.background=''; },
   leave() {}
 });
 Router.register('about-ai', {
   back() { return Router.getPrev() || 'about'; },   // 更多 / 关于都能进得来
+  fixed: true,
 
   enter() { document.body.style.background=''; },
   leave() {}
@@ -1283,23 +1304,27 @@ function initRulesCollapse(){
 
 Router.register('about-rules', {
   back() { return Router.getPrev() || 'settings'; },   // 更多 / 更新弹窗都能进
+  fixed: true,
 
   enter() { document.body.style.background=''; initRulesCollapse(); },
   leave() {}
 });
 Router.register('about-changelog', {
   back() { return Router.getPrev() || 'about'; },   // 从「更多 → 更新详情」或「关于」进来都能原路返回
+  fixed: true,
   enter() { document.body.style.background=''; renderChangelogCards(); },
   leave() { var cc=document.getElementById('changelogContainer');if(cc)cc.querySelectorAll('.cl-card').forEach(function(e){e.remove()}); }
 });
 Router.register('about-license', {
   back() { return Router.getPrev() || 'about'; },
+  fixed: true,
 
   enter() { document.body.style.background=''; },
   leave() {}
 });
 Router.register('about-thirdparty', {
   back() { return Router.getPrev() || 'about'; },
+  fixed: true,
 
   enter() { document.body.style.background=''; },
   leave() {}
@@ -1307,24 +1332,28 @@ Router.register('about-thirdparty', {
 
 Router.register('device-bench', {
   back: 'settings',
+  fixed: true,
   enter() { document.body.style.background=''; initDeviceBenchPage(); },
   leave() { teardownDeviceBenchPage(); }
 });
 
 Router.register('custom-sound', {
   back: 'settings',
+  fixed: true,
   enter() { document.body.style.background=''; initCustomSoundPage(); },
   leave() { csDraft=null; }   // 没保存的草稿不留到下次进来
 });
 
 Router.register('board-editor', {
   back: 'gameSetup',
+  fixed: true,
   enter() { document.body.style.background=''; initBoardEditor(); },
   leave() {}
 });
 
 Router.register('checkout', {
   back() { return Router._checkoutPrev || 'welcome'; },
+  fixed: true,
   enter(prevPage) { document.body.style.background=''; Router._checkoutPrev = prevPage || 'welcome'; },
   leave() { document.getElementById('checkoutContent').innerHTML = ''; document.getElementById('chkOuterTitle').textContent=''; },
   _checkoutPrev: 'welcome'
@@ -2564,6 +2593,7 @@ function lanInitRuleControls(){
 
 Router.register('lan', {
   back: 'welcome',
+  fixed: true,
   enter() {
     document.body.style.background = '';
     // 还能从别的页回到这里，只有一条路：对局打完后按返回。旧房间已经没用了。
@@ -2643,40 +2673,284 @@ function openExternal(url){
 }
 
 // ── 跨对局战绩统计 ──
-// 只统计已结束的对局；字段缺失的老记录跳过该项而不影响整条统计（不做假设，不因此丢数据）。
+// 字段缺失的老记录按能确认的部分统计，不假设也不丢数据。
 function computeStats(records){
-  const s={total:0,finished:0,longestChain:0,longestChainPlayer:null,modes:{}};
+  const s={total:0,finished:0,inProgress:0,longestChain:0,longestChainPlayer:null,modes:{}};
   if(!Array.isArray(records))return s;
   for(const r of records){
     if(!r||typeof r!=='object')continue;
     s.total++;
-    if(r.finished===false)continue;
-    s.finished++;
     const md=r.mode||'local';
     s.modes[md]=(s.modes[md]||0)+1;
-    // maxChain: {player, length}；老记录可能缺字段
-    const lc=r.maxChain&&typeof r.maxChain.length==='number'?r.maxChain.length:0;
-    if(lc>s.longestChain){s.longestChain=lc;s.longestChainPlayer=r.maxChain.player;}
+    if(r.finished!==false){
+      s.finished++;
+      // maxChain: {player, length}；老记录可能缺字段。未完成局的连锁还在变化，不参与“最长连锁”。
+      const lc=r.maxChain&&typeof r.maxChain.length==='number'?r.maxChain.length:0;
+      if(lc>s.longestChain){s.longestChain=lc;s.longestChainPlayer=r.maxChain.player;}
+    }
   }
+  s.inProgress=s.total-s.finished;
   return s;
 }
 
 const _MODE_LABEL={local:'本地',ai:'AI对战',eve:'斗蛐蛐',lan:'局域网'};
+const _MODE_LABEL_UI={all:'全部',local:'本地',ai:'AI 对战',eve:'斗蛐蛐',lan:'局域网'};
+const _AI_LABEL={strategy:'策略',alphabeta:'A-B',pvs:'PVS'};
+
+function escapeHtml(s){
+  return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+
+/// 每个 AI 座位的算法/深度来自 playerTypes + aiConfigs；没有这些字段时返回空数组。
+function historyAiSeats(r){
+  if(!r||typeof r!=='object')return [];
+  const types=Array.isArray(r.playerTypes)?r.playerTypes:[];
+  const cfgs=(r.aiConfigs&&typeof r.aiConfigs==='object'&&!Array.isArray(r.aiConfigs))?r.aiConfigs:{};
+  let n=Number(r.playerCount)||0;
+  if(types.length>n)n=types.length;
+  for(const k in cfgs){
+    const idx=Number(k);
+    if(Number.isInteger(idx)&&idx>=0&&idx+1>n)n=idx+1;
+  }
+  const out=[];
+  for(let p=0;p<n;p++){
+    const cfg=cfgs[p]||cfgs[String(p)]||null;
+    let type=types[p]||'';
+    if(!type&&cfg&&typeof cfg.algorithm==='string')type=cfg.algorithm;
+    if(!type||type==='human')continue;
+    let depth=null;
+    if(cfg&&cfg.depth!=null){
+      const d=Number(cfg.depth);
+      if(Number.isFinite(d))depth=d;
+    }
+    out.push({player:p,algorithm:type,depth:depth});
+  }
+  return out;
+}
+
+function historyAiSummary(r){
+  const seats=historyAiSeats(r);
+  if(!seats.length)return Number(r.aiCount)>0?'AI 算法未记录':'';
+  const counts={};
+  for(const s of seats){
+    const k=_AI_LABEL[s.algorithm]||s.algorithm;
+    counts[k]=(counts[k]||0)+1;
+  }
+  const parts=Object.keys(counts).map(function(k){return counts[k]>1?k+'×'+counts[k]:k});
+  const depths=[];
+  for(const s of seats){if(s.depth!=null&&!depths.includes(s.depth))depths.push(s.depth)}
+  if(depths.length===1)parts.push('深度 '+depths[0]);
+  else if(depths.length>1)parts.push('深度 '+depths.join('/'));
+  return parts.join(' · ');
+}
+
+function historyAiSearchText(r){
+  const seats=historyAiSeats(r);
+  const parts=[];
+  for(const s of seats){
+    parts.push(s.algorithm,_AI_LABEL[s.algorithm]||'');
+  }
+  if(!seats.length&&Number(r.aiCount)>0)parts.push('算法未记录');
+  return parts.join(' ');
+}
+
+function aiSeatsAlgorithmSummary(seats){
+  const uniq=[];
+  for(const s of seats)if(!uniq.includes(s.algorithm))uniq.push(s.algorithm);
+  return uniq.join(' / ');
+}
+
+function aiSeatsDepthSummary(seats){
+  const ds=[];
+  for(const s of seats)if(s.depth!=null&&!ds.includes(s.depth))ds.push(s.depth);
+  return ds.length===1?ds[0]:0;
+}
+
+/// 兼容旧的全局 aiAlgorithm/aiDepth：真正的权威数据是每座位 aiConfigs。
+function syncAiGlobalsFromConfigs(){
+  const seats=historyAiSeats({
+    playerCount:maxPlayers,
+    playerTypes:getPlayerTypesArray(),
+    aiConfigs:aiConfigs||{},
+    aiCount:aiPlayers.size,
+  });
+  aiAlgorithm=aiSeatsAlgorithmSummary(seats);
+  aiDepth=aiSeatsDepthSummary(seats);
+}
 
 function renderHistoryStats(list){
   const box=document.getElementById('historyStats');
   if(!box)return;
   const s=computeStats(list);
-  if(!s.finished){box.style.display='none';box.innerHTML='';return;}
-  const items=['共 '+s.total+' 局，已完成 '+s.finished];
-  if(s.longestChain>1)items.push('最长连锁 '+s.longestChain+' 连');
-  const modes=Object.keys(s.modes)
-    .sort((a,b)=>s.modes[b]-s.modes[a])
-    .map(k=>(_MODE_LABEL[k]||k)+' '+s.modes[k])
-    .join(' · ');
-  if(modes)items.push(modes);
-  box.innerHTML=items.map(t=>'<span class="hs-item">'+t+'</span>').join('');
-  box.style.display='flex';
+  if(!s.total){box.style.display='none';box.innerHTML='';return;}
+  const parts=['ai','eve','local'].map(function(k){
+    return _MODE_LABEL_UI[k]+' '+(s.modes[k]||0);
+  });
+  if(s.modes.lan)parts.push(_MODE_LABEL_UI.lan+' '+s.modes.lan);
+  box.innerHTML=
+    '<div class="ho-metrics">'+
+      '<div class="ho-metric"><span class="ho-num">'+s.total+'</span><span class="ho-label">局数</span></div>'+
+      '<div class="ho-metric"><span class="ho-num">'+s.finished+'</span><span class="ho-label">已完成</span></div>'+
+      '<div class="ho-metric"><span class="ho-num">'+s.longestChain+'</span><span class="ho-label">最长连锁</span></div>'+
+    '</div>'+
+    '<div class="ho-modes">'+parts.join(' · ')+'</div>'+
+    '<div class="ho-foot"><button type="button" class="ho-link" onclick="Router.navigate(\'history-rank\')">统计与排名 →</button></div>';
+  box.style.display='block';
+}
+
+// ── 统计与排名二级页 ──
+let _historyRankAll=[];
+let _historyRankMode='all';
+
+function historyAiRanking(records){
+  const groups=new Map();
+  let unknownGames=0;
+  for(const r of records){
+    if(!r||r.finished===false)continue;
+    const seats=historyAiSeats(r);
+    const hasAi=seats.length>0||Number(r.aiCount)>0;
+    if(!hasAi)continue;
+    if(!seats.length){unknownGames++;continue}
+    const keys=new Set();
+    for(const s of seats){
+      const key=(s.algorithm||'?')+'|'+(s.depth==null?'?':s.depth);
+      if(keys.has(key))continue;
+      keys.add(key);
+      if(!groups.has(key))groups.set(key,{algorithm:s.algorithm,depth:s.depth,games:0,wins:0,losses:0,unknown:false});
+      groups.get(key).games++;
+    }
+    const winner=r.winner;
+    let winKey=null;
+    if(winner!==null&&winner!==undefined){
+      const ws=seats.find(function(s){return s.player===winner});
+      if(ws)winKey=(ws.algorithm||'?')+'|'+(ws.depth==null?'?':ws.depth);
+    }
+    for(const key of keys){
+      const g=groups.get(key);
+      if(winKey===key)g.wins++; else g.losses++;
+    }
+  }
+  const rows=Array.from(groups.values());
+  rows.sort(function(a,b){
+    return (b.wins-a.wins)||(b.games-a.games)||String(a.algorithm).localeCompare(String(b.algorithm));
+  });
+  if(unknownGames>0)rows.push({algorithm:null,depth:null,games:unknownGames,wins:null,losses:null,unknown:true});
+  return rows;
+}
+
+function historyLongestChain(records){
+  return records.filter(function(r){
+    return r&&r.finished!==false&&r.maxChain&&typeof r.maxChain.length==='number'&&r.maxChain.length>0;
+  }).sort(function(a,b){
+    return (b.maxChain.length-a.maxChain.length)||String(b.time||'').localeCompare(String(a.time||''));
+  }).slice(0,10);
+}
+
+function historyAiRankingHtml(rows){
+  if(!rows.length)return '<div class="empty">当前筛选下没有 AI 对局记录</div>';
+  let html='<div class="hr-table">'+
+    '<div class="hr-row head"><span>#</span><span>算法 / 深度</span><span class="hr-num">场次</span><span class="hr-num">胜</span><span class="hr-num">负</span><span class="hr-num">胜率</span></div>';
+  rows.forEach(function(row,i){
+    const name=row.unknown?'未记录':( _AI_LABEL[row.algorithm]||row.algorithm||'未记录' );
+    const depth=row.unknown?'—':(row.depth==null?'深度未记录':'深度 '+row.depth);
+    const total=row.unknown?0:(row.wins+row.losses);
+    const rate=total>0?((row.wins*100/total).toFixed(1)+'%'):'—';
+    html+='<div class="hr-row'+(row.unknown?' hr-unknown':'')+'">'+
+      '<span class="hr-rank">'+(row.unknown?'—':(i+1))+'</span>'+
+      '<span class="hr-alg"><span class="hr-alg-name">'+escapeHtml(name)+'</span><span class="hr-alg-depth">'+escapeHtml(depth)+'</span></span>'+
+      '<span class="hr-num">'+row.games+'</span>'+
+      '<span class="hr-num hr-win">'+(row.unknown?'—':row.wins)+'</span>'+
+      '<span class="hr-num hr-loss">'+(row.unknown?'—':row.losses)+'</span>'+
+      '<span class="hr-num hr-rate">'+rate+'</span>'+
+    '</div>';
+  });
+  return html+'</div>';
+}
+
+function historyChainRankingHtml(rows){
+  if(!rows.length)return '<div class="empty">当前筛选下没有连锁记录</div>';
+  let html='<div class="hr-chain-list">';
+  rows.forEach(function(r,i){
+    const p=r.maxChain&&Number.isInteger(r.maxChain.player)?r.maxChain.player:null;
+    const name=p!=null?((r.colorNames&&r.colorNames[p])||('玩家 '+(p+1))):'—';
+    const color=p!=null?playerColor(p,colorsOfRecord(r,r.playerCount||2)):'#888';
+    const mode=_MODE_LABEL_UI[r.mode||'local']||_MODE_LABEL[r.mode||'local']||'未知';
+    html+='<div class="hr-chain-row">'+
+      '<span class="hr-rank">'+(i+1)+'</span>'+
+      '<span class="hr-chain-main"><span class="hr-chain-player"><span class="hr-chain-dot" style="background:'+color+'"></span><span class="hr-chain-name">'+escapeHtml(name)+'</span></span><span class="hr-chain-sub">'+escapeHtml(mode)+' · '+escapeHtml(r.time||'')+'</span></span>'+
+      '<span class="hr-chain-len">'+r.maxChain.length+' 连</span>'+
+    '</div>';
+  });
+  return html+'</div>';
+}
+
+function historyRankModeChipsHtml(){
+  return ['all','ai','eve','local','lan'].map(function(k){
+    return '<button type="button" class="hf-chip'+(_historyRankMode===k?' selected':'')+'" onclick="historyRankSetMode(\''+k+'\')">'+_MODE_LABEL_UI[k]+'</button>';
+  }).join('');
+}
+
+function historyRankModeRows(allStats){
+  return ['ai','eve','local','lan'].map(function(k){
+    const count=allStats.modes[k]||0;
+    const pct=allStats.total?Math.round(count*100/allStats.total):0;
+    return '<div class="hr-mode-row'+(_historyRankMode===k?' active':'')+'">'+
+      '<span class="hr-mode-name">'+_MODE_LABEL_UI[k]+'</span>'+
+      '<span class="hr-mode-bar"><span style="width:'+pct+'%"></span></span>'+
+      '<span class="hr-mode-count">'+count+'</span>'+
+    '</div>';
+  }).join('');
+}
+
+function historyRankSetMode(mode){
+  _historyRankMode=mode;
+  renderHistoryRankContent();
+}
+
+function renderHistoryRankContent(){
+  const body=document.getElementById('historyRankBody');
+  if(!body)return;
+  const all=_historyRankAll;
+  if(!all.length){
+    body.innerHTML='<div class="empty">暂无历史记录</div>';
+    return;
+  }
+  const filtered=_historyRankMode==='all'?all:all.filter(function(r){return (r.mode||'local')===_historyRankMode});
+  const stats=computeStats(filtered);
+  const allStats=computeStats(all);
+  const aiRows=historyAiRanking(filtered);
+  const chainRows=historyLongestChain(filtered);
+  body.innerHTML=
+    '<div class="hr-mode-chips" role="group" aria-label="按模式筛选历史统计">'+historyRankModeChipsHtml()+'</div>'+
+    '<section class="hr-card"><h4>总体统计</h4>'+
+      '<div class="hr-summary">'+
+        '<div class="hr-metric"><span class="hr-num">'+stats.total+'</span><span class="hr-label">局数</span></div>'+
+        '<div class="hr-metric"><span class="hr-num">'+stats.finished+'</span><span class="hr-label">已完成</span></div>'+
+        '<div class="hr-metric"><span class="hr-num">'+stats.inProgress+'</span><span class="hr-label">进行中</span></div>'+
+      '</div>'+
+      '<div class="hr-mode-dist-title">模式分布（全部历史）</div>'+
+      '<div class="hr-mode-dist">'+historyRankModeRows(allStats)+'</div>'+
+    '</section>'+
+    '<section class="hr-card"><h4>AI 算法战绩榜</h4>'+historyAiRankingHtml(aiRows)+
+      '<p class="hr-note">仅统计已完成对局；同一局里同一算法/深度的多个座位只计一场。旧记录缺少每座位算法信息时归入“未记录”。</p>'+
+    '</section>'+
+    '<section class="hr-card"><h4>最长连锁榜</h4>'+historyChainRankingHtml(chainRows)+
+      '<p class="hr-note">仅统计已完成对局，按最长连锁排序，最多显示前 10 局。</p>'+
+    '</section>';
+}
+
+function renderHistoryRankPage(){
+  const body=document.getElementById('historyRankBody');
+  if(!body)return;
+  body.innerHTML='<div class="empty">加载中...</div>';
+  tauriInvoke('load_game_history').then(function(raw){
+    _historyRankAll=Array.isArray(raw)?raw:[];
+    renderHistoryRankContent();
+  }).catch(function(){
+    body.innerHTML='<div class="empty">历史记录加载失败</div>';
+  });
 }
 
 // ── 历史记录搜索/筛选 ──
@@ -2690,7 +2964,7 @@ function filterHistory(list){
     if(!r)return false;
     if(_historyMode!=='all'&&(r.mode||'local')!==_historyMode)return false;
     if(!q)return true;
-    const hay=[(_MODE_LABEL[r.mode||'local']||''),(r.colorNames||[]).join(' '),r.aiAlgorithm||''].join(' ').toLowerCase().replace(/\s+/g,'');
+    const hay=[(_MODE_LABEL[r.mode||'local']||''),(r.colorNames||[]).join(' '),historyAiSearchText(r)].join(' ').toLowerCase().replace(/\s+/g,'');
     return hay.indexOf(q)>=0;
   });
 }
@@ -2742,11 +3016,13 @@ function loadHistoryList(){
       div.dataset.recordId=r.id;
       div.style.cssText = 'border-color:var(--accent2);cursor:default';
       let modeLabel=r.mode==='ai'?'AI对战':(r.mode==='eve'?'AI斗蛐蛐':'本地对战');
+      const aiText=historyAiSummary(r);
       let innerHtml=`
         <span class="sel-chk"></span>
         <div class="h-time" style="color:var(--accent2)">进行中</div>
         <div class="h-info">${modeLabel} · ${r.boardSize}×${r.boardCols||r.boardSize} · ${r.playerCount}人${r.aiCount>0?(' · AI×'+r.aiCount):''}</div>
         <div class="h-winner" style="color:var(--accent2)">进行中 · ${r.playerCount} 人模式</div>
+        ${aiText?'<div class="h-details">AI: '+escapeHtml(aiText)+'</div>':''}
         <div style="margin-top:4px;display:flex;gap:6px">
           <button class="glass-btn primary" id="continueFromHistoryBtn" style="flex:1;padding:6px 8px;font-size:.78rem">▶ 继续游戏</button>
           <button class="glass-btn danger" id="discardHistoryBtn" style="padding:6px 10px;font-size:.78rem">放弃</button>
@@ -2779,12 +3055,13 @@ function loadHistoryList(){
       let winnerColor=r.winner!==null&&r.winner!==undefined?playerColor(r.winner,colorsOfRecord(r,r.playerCount||maxPlayers)):'#888';
       div.style.cursor='pointer';
       div.onclick=function(){const rid=parseInt(this.dataset.recordId);const r=_historyRecords[rid];if(r)showHistoryDetail(r)};
+      const aiText=historyAiSummary(r);
       div.innerHTML=`
         <span class="sel-chk"></span>
         <div class="h-time">${r.time}</div>
         <div class="h-info">${modeLabel} · ${r.boardSize}×${r.boardCols||r.boardSize} · ${r.playerCount}人${r.aiCount>0?(' · AI×'+r.aiCount):''}${historyHasCheat(r.history)?'<span class="h-cheat">含作弊</span>':''}</div>
         <div class="h-winner" style="color:${winnerColor}">${winnerName}</div>
-        <div class="h-details">${r.aiAlgorithm?('算法: '+r.aiAlgorithm):''}${r.aiDepth>0?(' · 深度: '+r.aiDepth):''}</div>
+        ${aiText?'<div class="h-details">AI: '+escapeHtml(aiText)+'</div>':''}
         <div style="margin-top:6px"><button class="glass-btn primary" id="replayFromListBtn" style="padding:5px 12px;font-size:.75rem">▶ 回放</button></div>
       `;
       // 回放按钮（不触发条目详情跳转）
@@ -3282,14 +3559,21 @@ function getPlayerTypesArray(){
 async function saveGameHistory(winner, mode, aiAlg, aiDp, historyArg){
   const src = historyArg || gameHistory;
   const compact = compactHistory(src, maxPlayers);
+  const _types = getPlayerTypesArray();
+  const _aiCfg = {};
+  for(const p of aiPlayers){
+    const cfg=(aiConfigs||{})[p];
+    if(cfg)_aiCfg[p]=JSON.parse(JSON.stringify(cfg));
+  }
+  const _aiSeats = historyAiSeats({playerCount:maxPlayers, playerTypes:_types, aiConfigs:_aiCfg, aiCount:aiPlayers.size});
   try {
     await tauriInvoke('save_game_history', {
       record: {
         id: Date.now(),
         time: formatTime(new Date()),
         mode: mode || gameMode || 'local',
-        aiAlgorithm: aiAlg || aiAlgorithm || '',
-        aiDepth: aiDp || aiDepth || 0,
+        aiAlgorithm: aiAlg || aiSeatsAlgorithmSummary(_aiSeats),
+        aiDepth: aiDp || aiSeatsDepthSummary(_aiSeats),
         gameCount: gameCount,
         playerCount: maxPlayers,
         aiCount: aiPlayers.size,
@@ -3308,7 +3592,8 @@ async function saveGameHistory(winner, mode, aiAlg, aiDp, historyArg){
         maxChain: maxChainOverall,
         finished: true,
         history: compact,
-        playerTypes: getPlayerTypesArray(),
+        playerTypes: _types,
+        aiConfigs: _aiCfg,
         killedBy: {...eliminationInfo},
         // 淘汰先后（轮次展开后的扁平顺序）。没有它，回放只能按玩家编号排，
         // 会让「先淘汰的人」显示在后淘汰的人前面。
@@ -3414,14 +3699,19 @@ async function saveUnfinishedGameHistory(){
       _playerTypes.push('human');
     }
   }
+  const _unfinishedAiSeats=historyAiSeats({playerCount:_maxPlayers, playerTypes:_playerTypes, aiConfigs:_aiConfigs, aiCount:_aiPlayers.length});
+  const _aiConfigsSnap={};
+  for(const p of _aiPlayers){
+    if(_aiConfigs[p])_aiConfigsSnap[p]=JSON.parse(JSON.stringify(_aiConfigs[p]));
+  }
   try {
     await tauriInvoke("save_game_history", {
       record: {
         id: Date.now(),
         time: formatTime(new Date()),
         mode: _gameMode,
-        aiAlgorithm: _aiAlgorithm,
-        aiDepth: _aiDepth,
+        aiAlgorithm: aiSeatsAlgorithmSummary(_unfinishedAiSeats),
+        aiDepth: aiSeatsDepthSummary(_unfinishedAiSeats),
         gameCount: _gameCount,
         playerCount: _maxPlayers,
         aiCount: _aiPlayers.length,
@@ -3437,6 +3727,7 @@ async function saveUnfinishedGameHistory(){
         history: compact,
         gameState: stateJson,
         playerTypes: _playerTypes,
+        aiConfigs: _aiConfigsSnap,
       }
     });
   } catch(e) {
@@ -3511,6 +3802,7 @@ function loadGameFromState(saved){
   }
 
   aiConfigs = saved.aiConfigs || {};
+  syncAiGlobalsFromConfigs();
 
   eliminatedPlayers = new Set();
   eliminationRounds = [];
@@ -6065,6 +6357,12 @@ function renderRankingList(container, boardState, playerCnt, eliminatedSet, colo
       var cssMap={strategy:'ai-strategy',alphabeta:'ai-alphabeta',pvs:'ai-pvs',human:'human'};
       typeLabel=typeMap[typeRaw]||typeRaw;
       typeCss='rank-type '+cssMap[typeRaw];
+      var histCfg=aiCfgMap&&(aiCfgMap[p]||aiCfgMap[String(p)]);
+      if(histCfg&&histCfg.depth!=null){
+        detailStr='深度: '+histCfg.depth;
+        if(histCfg.randomScale!=null)detailStr+='  随机: '+histCfg.randomScale+'%';
+        detailStr+=' '+evalKindLabel(histCfg);
+      }
     }else if(aiCfgMap&&aiCfgMap[p]){
       var cfg=aiCfgMap[p];
       typeRaw=cfg.algorithm||'strategy';
@@ -6656,6 +6954,7 @@ function replayGame(){
     aiPlayers=new Set();
     aiConfigs=c.aiConfigs?JSON.parse(JSON.stringify(c.aiConfigs)):{};
     for(let p=0;p<maxPlayers;p++){if(p!==c.humanIdx)aiPlayers.add(p)}
+    syncAiGlobalsFromConfigs();
     aiThinking=false;
     eliminatedPlayers=new Set();
     gameHistory=[];
@@ -6682,7 +6981,9 @@ function replayGame(){
     document.getElementById('pauseBtn').textContent='暂停';
     gameMode='local';
     aiPlayers=new Set();
+    aiConfigs={};
     aiThinking=false;
+    syncAiGlobalsFromConfigs();
     eliminatedPlayers=new Set();
     gameHistory=[];
     chainStats={};
@@ -6711,6 +7012,7 @@ function replayGame(){
       aiPlayers.add(p);
       aiConfigs[p]={algorithm:(c.aiConfigs[p]||{}).algorithm||'strategy',depth:(c.aiConfigs[p]||{}).depth||2,randomScale:(c.aiConfigs[p]||{}).randomScale??10};
     }
+    syncAiGlobalsFromConfigs();
     aiThinking=false;
     eliminatedPlayers=new Set();
     gameHistory=[];
@@ -6910,7 +7212,7 @@ function showHistoryDetail(r){
   }
   // 回放必须用记录自己的淘汰顺序；传 null 而不是省略，
   // 否则会读到当前对局残留的全局 eliminationRounds（串味）
-  renderRankingList(inner, [], histPlayerCnt, histEliminated, r.colorNames, null, r.winner, r.chainStats, historyData, finalSnap, r.playerTypes, null, r.killedBy, r.eliminatedOrder||null, null, recColors);
+  renderRankingList(inner, [], histPlayerCnt, histEliminated, r.colorNames, r.aiConfigs||null, r.winner, r.chainStats, historyData, finalSnap, r.playerTypes, null, r.killedBy, r.eliminatedOrder||null, null, recColors);
   renderGameCharts(inner, historyData, {
     winner: r.winner, colorNames: r.colorNames, colors: recColors,
     chainStats: r.chainStats, maxChain: r.maxChain,
@@ -7525,6 +7827,7 @@ function initGameConfigPage(){
 
 Router.register('game-config', {
   back() { return Router.getPrev() || 'gameSetup'; },
+  fixed: true,
   enter() { document.body.style.background = ''; initGameConfigPage(); },
   leave() {},
 });
@@ -8257,7 +8560,7 @@ function startLocalFromSetup(sz,cnt){
   board=mkBoard(size,cols,boardCells);curPlayer=0;gameOver=false;isPaused=false;firstMovePos=null;
   document.getElementById('pauseBtn').textContent='暂停';
   gameMode='local';_originPage='gameSetup';
-  aiPlayers=new Set();aiThinking=false;
+  aiPlayers=new Set();aiConfigs={};aiThinking=false;
   eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};
   maxChainOverall={player:null,length:0};
   _liveRating=null;
@@ -8268,6 +8571,7 @@ function startLocalFromSetup(sz,cnt){
   }
   _colorNames=colorNames;
   _playerColors=normalizePlayerColors(playerConfigs.slice(0,cnt).map(function(cfg,i){return normalizeHexColor(cfg.color)||COLORS[i%COLORS.length]}),cnt);
+  syncAiGlobalsFromConfigs();
   resetGameClock();   // 新局：本局用时归零
   recordHistory();
   renderBoard(true);
@@ -8316,6 +8620,7 @@ function startAIFromSetup(sz,cnt){
       aiConfigs[i]={algorithm:cfg.type,depth:cfg.depth,randomScale:cfg.randomScale??10,evalKind:evalKindOf(cfg),useMlEval:evalKindOf(cfg)==='ml'};
     }
   }
+  syncAiGlobalsFromConfigs();
   if(humanIdx<0)humanIdx=0;
   _colorNames=colorNames;
   _playerColors=normalizePlayerColors(playerConfigs.slice(0,cnt).map(function(cfg,i){return normalizeHexColor(cfg.color)||COLORS[i%COLORS.length]}),cnt);
@@ -8366,6 +8671,7 @@ function startEveFromSetup(sz,cnt){
     aiPlayers.add(i);
     aiConfigs[i]={algorithm:cfg.type,depth:cfg.depth,randomScale:cfg.randomScale??10,evalKind:evalKindOf(cfg),useMlEval:evalKindOf(cfg)==='ml'};
   }
+  syncAiGlobalsFromConfigs();
   _colorNames=colorNames;
   _playerColors=normalizePlayerColors(playerConfigs.slice(0,cnt).map(function(cfg,i){return normalizeHexColor(cfg.color)||COLORS[i%COLORS.length]}),cnt);
   resetGameClock();   // 新局：本局用时归零

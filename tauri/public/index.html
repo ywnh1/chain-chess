@@ -523,9 +523,9 @@
   <!-- Settings Screen -->
   <div id="settings" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>更多</h2>
+    <h2>更多</h2>
 
+    <div class="about-scroll">
       <div class="about-card">
         <h3>外观</h3>
         <div class="form-row">
@@ -637,9 +637,9 @@
   <!-- Device Benchmark Screen (设备性能检测) -->
   <div id="device-bench" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>设备性能检测</h2>
+    <h2>设备性能检测</h2>
 
+    <div class="about-scroll">
       <!-- 主视图：技术栈介绍 + 两个检测项目 -->
       <div id="dbMain">
         <div class="about-card">
@@ -777,8 +777,8 @@
   <!-- About Screen -->
   <div id="about" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
+    <h2>关于连锁棋</h2>
     <div class="about-scroll">
-      <h2>关于连锁棋</h2>
       <img src="icons/icon-192.png" alt="连锁棋" class="about-icon">
 
       <!-- 信息行：键值对齐 -->
@@ -868,9 +868,9 @@
   <!-- About AI page (二级) -->
   <div id="about-ai" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>关于 AI</h2>
+    <h2>关于 AI</h2>
 
+    <div class="about-scroll">
       <div class="about-card">
         <p style="margin-bottom:12px;font-size:.85rem;line-height:1.7">连锁棋有 <strong>三种
             AI</strong>，思路分两类：按人工规则下、搜索推演。本地对战、AI 对战、AI 斗蛐蛐里都能随便换。三种都用 <strong>Rust</strong> 引擎实现，桌面端 A-B/PVS
@@ -1184,8 +1184,8 @@
 
   <div id="about-rules" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
+    <h2>教学</h2>
     <div class="about-scroll">
-      <h2>教学</h2>
       <p class="teach-lead">两块内容：先看游戏怎么玩，再看局域网联机怎么连。每节点标题展开。</p>
 
       <h3 class="teach-group">游戏规则</h3>
@@ -1459,9 +1459,9 @@
   <!-- 自定义音效编辑器（更多 → 游戏音效 → 自定义） -->
   <div id="custom-sound" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>自定义音效</h2>
+    <h2>自定义音效</h2>
 
+    <div class="about-scroll">
       <div class="about-card">
         <h3>我的音效主题</h3>
         <div class="theme-group" id="csThemeList"></div>
@@ -1490,9 +1490,9 @@
   <!-- 自定义棋盘形状编辑器（开始 → 棋盘形状 → 自定义） -->
   <div id="board-editor" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>自定义棋盘形状</h2>
+    <h2>自定义棋盘形状</h2>
 
+    <div class="about-scroll">
       <div class="about-card">
         <h3>预设形状</h3>
         <div class="toggle-group" id="bePresets">
@@ -1534,16 +1534,16 @@
   <!-- 更新详情页（二级） -->
   <div id="about-changelog" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
+    <h2>更新详情</h2>
     <div class="about-scroll" id="changelogContainer">
-      <h2>更新详情</h2>
     </div>
   </div>
 
   <!-- About License page (二级) -->
   <div id="about-license" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
+    <h2>许可证</h2>
     <div class="about-scroll">
-      <h2>许可证</h2>
       <div class="about-card">
         <h3>MIT License</h3>
         <p>Copyright (c) 2026 ywnh1</p>
@@ -1594,9 +1594,9 @@
   <!-- About Third-party SDK page (二级) -->
   <div id="about-thirdparty" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>第三方 SDK 与服务</h2>
+    <h2>第三方 SDK 与服务</h2>
 
+    <div class="about-scroll">
       <div class="about-card">
         <h3>数据放在哪</h3>
         <p>连锁棋没有账号系统，也不需要登录。<strong>棋盘、走法、对局记录全部保存在你自己的设备上</strong>，不会上传到任何服务器。应用只在检查版本更新时访问网络。</p>
@@ -1652,9 +1652,9 @@
   <!-- Game Config page (二级：开局页 → 游戏配置) -->
   <div id="game-config" class="screen">
     <button class="back glass-btn" onclick="Router.back()">← 返回</button>
-    <div class="about-scroll">
-      <h2>游戏配置</h2>
+    <h2>游戏配置</h2>
 
+    <div class="about-scroll">
       <div class="about-card">
         <h3>配置预设</h3>
         <div class="form-row" style="flex-direction:row;align-items:center;gap:8px">
@@ -1757,7 +1757,7 @@
         <button class="glass-btn" onclick="exitMultiSelect()" id="selCancelBtn" style="display:none">取消</button>
       </div>
     </div>
-    <div id="historyStats" class="history-stats" style="display:none"></div>
+    <div id="historyStats" class="history-overview" style="display:none"></div>
     <div class="history-tools">
       <input type="search" id="historySearch" placeholder="搜索玩家名 / AI 算法…" aria-label="搜索历史记录"
         oninput="onHistorySearchInput()">
@@ -1781,6 +1781,15 @@
       <div class="empty">加载中...</div>
     </div>
     <input type="file" id="historyImportInput" accept=".json" style="display:none" onchange="importHistory(event)">
+  </div>
+
+  <!-- History Rank Screen (二级：历史记录 → 统计与排名) -->
+  <div id="history-rank" class="screen">
+    <button class="back glass-btn" onclick="Router.back()">← 返回</button>
+    <h2>统计与排名</h2>
+    <div class="about-scroll" id="historyRankBody">
+      <div class="empty">加载中...</div>
+    </div>
   </div>
 
 

@@ -900,6 +900,7 @@ function grab(startMarker, endMarker) {
                + grab("function getPlayerTypesArray(", "async function saveGameHistory(");
   const comp = grab("function compactHistory(", "function expandHistory(");
   const colorFns = grab("let _playerColors=null;", "// 棋盘边界模式描述");
+  const aiHelpers = grab("function historyAiSeats(", "/// 兼容旧的全局 aiAlgorithm/aiDepth");
   const code = [
     "let maxPlayers = 3, size = 7, cols = 7, boardCells = null;",
     "const borderMode = 'default', capMode = '4', capStyle = 'two-one', winCondition = 'last';",
@@ -927,6 +928,7 @@ function grab(startMarker, endMarker) {
     colorFns,
     "_playerColors = ['#123456', '#ABCDEF', '#000000'];",
     typesFn,
+    aiHelpers,
     saveFn,
     "return { saveGameHistory, get record() { return holder.record; }, cleared };",
   ].join("\n");
@@ -948,6 +950,12 @@ function grab(startMarker, endMarker) {
       errs.push("历史保存：必须带 playerTypes（历史详情靠它显示 AI 类型）");
     if (rec.playerTypes && rec.playerTypes[0] !== "pvs")
       errs.push("历史保存：playerTypes 应按 AI 配置填，实际 " + JSON.stringify(rec.playerTypes));
+    if (!rec.aiConfigs || !rec.aiConfigs["0"] || rec.aiConfigs["0"].algorithm !== "pvs")
+      errs.push("历史保存：必须保存每个 AI 座位的 aiConfigs（排名和深度靠它）");
+    if (rec.aiAlgorithm !== "pvs / alphabeta / strategy")
+      errs.push("历史保存：顶层 aiAlgorithm 应从每座位配置汇总，实际 " + rec.aiAlgorithm);
+    if (rec.aiDepth !== 0)
+      errs.push("历史保存：不同座位深度不一致时顶层 aiDepth 应为 0，实际 " + rec.aiDepth);
     if (!rec.killedBy || rec.killedBy["1"] !== 0)
       errs.push("历史保存：必须带 killedBy（「被谁淘汰」靠它）");
     if (!Array.isArray(rec.eliminatedOrder) || rec.eliminatedOrder.join(",") !== "1,2")
@@ -958,6 +966,79 @@ function grab(startMarker, endMarker) {
     if (!rec.history || !rec.history.c) errs.push("历史保存：回合历史应为紧凑格式");
   }
   if (api.cleared.length !== 1) errs.push("历史保存：成功后应清掉 round_history");
+}
+
+/* ═══════ 历史算法：每座位配置、显示与排名 ═══════ */
+{
+  const aiFns = grab("function historyAiSeats(", "function syncAiGlobalsFromConfigs(");
+  const rankFns = grab("function historyAiRanking(", "function historyAiRankingHtml(");
+  const api = new Function(
+    "const _AI_LABEL={strategy:'策略',alphabeta:'A-B',pvs:'PVS'};\n" + aiFns + rankFns +
+    "\nreturn {historyAiSeats,historyAiSummary,historyAiRanking,historyLongestChain};"
+  )();
+  const finish = (mode, winner, extra) => Object.assign({
+    mode, winner, finished: true, time: "2026/01/01 00:00:00",
+    maxChain: { player: winner, length: 0 },
+  }, extra);
+  const r1 = finish("ai", 1, {
+    playerCount: 2, aiCount: 1, playerTypes: ["human", "alphabeta"],
+    aiConfigs: { 1: { algorithm: "alphabeta", depth: 2 } },
+    maxChain: { player: 1, length: 5 },
+  });
+  const r2 = finish("eve", 1, {
+    playerCount: 2, aiCount: 2, playerTypes: ["strategy", "pvs"],
+    aiConfigs: { 0: { algorithm: "strategy", depth: 1 }, 1: { algorithm: "pvs", depth: 3 } },
+    maxChain: { player: 1, length: 3 },
+  });
+  const r3 = finish("ai", 0, {
+    playerCount: 2, aiCount: 1, playerTypes: [], aiConfigs: {},
+    maxChain: { player: 0, length: 1 },
+  });
+  const r4 = Object.assign(finish("ai", 1, {
+    playerCount: 2, aiCount: 1, playerTypes: ["human", "pvs"],
+    aiConfigs: { 1: { algorithm: "pvs", depth: 3 } },
+    maxChain: { player: 1, length: 9 },
+  }), { finished: false });
+
+  const seats = api.historyAiSeats(r1);
+  if (seats.length !== 1 || seats[0].player !== 1 || seats[0].algorithm !== "alphabeta" || seats[0].depth !== 2)
+    errs.push("历史算法：应从 playerTypes + aiConfigs 恢复每座位算法/深度");
+  if (api.historyAiSummary(r1) !== "A-B · 深度 2")
+    errs.push("历史算法：列表摘要应按每座位算法生成，实际 " + api.historyAiSummary(r1));
+  if (api.historyAiSummary(r3) !== "AI 算法未记录")
+    errs.push("历史算法：缺少 playerTypes 的旧记录应标为未记录，不能继续显示全局 Strategy");
+
+  const rows = api.historyAiRanking([r1, r2, r3, r4]);
+  const byKey = Object.fromEntries(rows.filter(r => !r.unknown).map(r => [r.algorithm + "/" + r.depth, r]));
+  if (!byKey["alphabeta/2"] || byKey["alphabeta/2"].games !== 1 || byKey["alphabeta/2"].wins !== 1)
+    errs.push("历史排名：alphabeta/2 应按每座位配置计 1 场并获胜");
+  if (!byKey["pvs/3"] || byKey["pvs/3"].wins !== 1 || byKey["pvs/3"].losses !== 0)
+    errs.push("历史排名：pvs/3 应作为获胜座位计 1 胜");
+  if (!byKey["strategy/1"] || byKey["strategy/1"].losses !== 1)
+    errs.push("历史排名：同局落败的 strategy/1 应计 1 负");
+  const unknown = rows.find(r => r.unknown);
+  if (!unknown || unknown.games !== 1 || unknown.wins !== null)
+    errs.push("历史排名：旧记录没有算法信息时应单独归入未记录");
+
+  const chains = api.historyLongestChain([r1, r2, r3, r4]);
+  if (chains.length !== 3 || chains[0] !== r1 || chains[1] !== r2 || chains[2] !== r3)
+    errs.push("历史排名：最长连锁榜应排除未完成局并按连锁长度排序");
+}
+
+/* ═══════ 固定页统一滚动壳 ═══════ */
+{
+  const fixedPages = [
+    "history", "history-rank", "settings", "about", "about-ai", "about-rules",
+    "about-changelog", "about-license", "about-thirdparty", "custom-sound",
+    "board-editor", "game-config", "device-bench", "checkout", "lan",
+  ];
+  for (const id of fixedPages) {
+    if (id === "lan" && !appJs.includes("Router.register('lan'")) continue;
+    const re = new RegExp("Router\\.register\\('" + id + "'[\\s\\S]{0,400}?fixed:\\s*true");
+    if (!re.test(appJs)) errs.push("固定页滚动：页面 " + id + " 没有标记 fixed: true");
+  }
+  if (!appJs.includes("_setBodyFixed(")) errs.push("固定页滚动：Router 缺少 body 固定页模式切换");
+  if (!appJs.includes("统计与排名 →")) errs.push("历史概览：缺少「统计与排名 →」入口");
 }
 
 /* ═══════ 胜利规则：引擎判出的胜者必须真的用上 ═══════
@@ -1110,8 +1191,11 @@ function grab(startMarker, endMarker) {
       ? resolve(import.meta.dirname, "..", "docs", "style.css")
       : resolve(import.meta.dirname, "public", "style.css");
     const css = readFileSync(path, "utf-8");
-    for (const sel of ["#cheatBtn{", ".cheat-modal{", ".cheat-warn{", ".cheat-player{", ".cheat-act{"]) {
-      if (!css.includes(sel)) errs.push("作弊样式：" + name + " 缺少 " + sel);
+    for (const sel of [
+      "#cheatBtn{", ".cheat-modal{", ".cheat-warn{", ".cheat-player{", ".cheat-act{",
+      "body.fixed-page{", "#history-rank.screen", ".history-overview{", ".ho-link{", ".hr-card{",
+    ]) {
+      if (!css.includes(sel)) errs.push("样式：" + name + " 缺少 " + sel);
     }
   }
 }

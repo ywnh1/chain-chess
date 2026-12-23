@@ -49,6 +49,7 @@ const cases = [
   ["gameSetup", "board-editor", "gameSetup"],
   ["settings", "custom-sound", "settings"],
   ["settings", "device-bench", "settings"],
+  ["history", "history-rank", "history"],
 ];
 
 let bad = 0;
