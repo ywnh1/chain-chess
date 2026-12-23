@@ -4,7 +4,7 @@
 use std::io::Write;
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Instant;
 use rand::Rng;
@@ -24,8 +24,106 @@ pub struct AppState {
     pub app_data_dir: Mutex<PathBuf>,
 }
 
-fn get_round_path(app_data_dir: &PathBuf) -> PathBuf {
-    app_data_dir.join("round_data.json")
+/// 回合历史分块存储：每个 chunk 500 条，追加时只重写最后一个 chunk。
+/// 旧版单文件 `round_data.json` 仍可读取，并在第一次追加时自动迁成分块。
+const ROUND_CHUNK_SIZE: usize = 500;
+const ROUND_CHUNK_PREFIX: &str = "round_chunk_";
+
+fn round_chunk_path(app_data_dir: &Path, index: u64) -> PathBuf {
+    app_data_dir.join(format!("{ROUND_CHUNK_PREFIX}{index:06}.json"))
+}
+
+fn round_chunk_index(path: &Path) -> Option<u64> {
+    let name = path.file_name()?.to_str()?;
+    name.strip_prefix(ROUND_CHUNK_PREFIX)?
+        .strip_suffix(".json")?
+        .parse()
+        .ok()
+}
+
+fn round_chunk_files(app_data_dir: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    if let Ok(entries) = fs::read_dir(app_data_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if round_chunk_index(&path).is_some() {
+                files.push(path);
+            }
+        }
+    }
+    files.sort_by_key(|p| round_chunk_index(p).unwrap_or(u64::MAX));
+    files
+}
+
+fn read_round_file(path: &Path) -> Result<Vec<TurnHistory>, String> {
+    let content = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    serde_json::from_str(&content).map_err(|e| e.to_string())
+}
+
+fn write_round_chunk(app_data_dir: &Path, index: u64, data: &[TurnHistory]) -> Result<(), String> {
+    let path = round_chunk_path(app_data_dir, index);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    }
+    let json = serde_json::to_string(data).map_err(|e| e.to_string())?;
+    atomic_write(&path, &json)
+}
+
+/// 旧版单文件也读；有分块时以分块为准。返回的回合号按顺序重排，
+/// 让前端拿到的始终是连续的 0..n。
+fn load_round_from_dir(app_data_dir: &Path) -> Result<Vec<TurnHistory>, String> {
+    let chunks = round_chunk_files(app_data_dir);
+    let mut all = Vec::new();
+    if chunks.is_empty() {
+        let legacy = app_data_dir.join("round_data.json");
+        if legacy.exists() {
+            all = read_round_file(&legacy)?;
+        }
+    } else {
+        for path in chunks {
+            all.extend(read_round_file(&path)?);
+        }
+    }
+    for (i, h) in all.iter_mut().enumerate() {
+        h.turn = i as u32;
+    }
+    Ok(all)
+}
+
+/// 追加到分块。没有分块时先接住旧单文件；本次写入完成后再删旧文件。
+fn append_round_to_dir(app_data_dir: &Path, data: &[TurnHistory]) -> Result<(), String> {
+    if data.is_empty() {
+        return Ok(());
+    }
+    let chunks = round_chunk_files(app_data_dir);
+    let legacy = app_data_dir.join("round_data.json");
+    let (mut combined, start_index) = if let Some(last) = chunks.last() {
+        let last_index = round_chunk_index(last).unwrap_or(1);
+        (read_round_file(last)?, last_index)
+    } else if legacy.exists() {
+        (read_round_file(&legacy)?, 1)
+    } else {
+        (Vec::new(), 1)
+    };
+    combined.extend_from_slice(data);
+    for (i, chunk) in combined.chunks(ROUND_CHUNK_SIZE).enumerate() {
+        write_round_chunk(app_data_dir, start_index + i as u64, chunk)?;
+    }
+    if legacy.exists() {
+        fs::remove_file(&legacy).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn clear_round_dir(app_data_dir: &Path) -> Result<(), String> {
+    for path in round_chunk_files(app_data_dir) {
+        fs::remove_file(&path).map_err(|e| e.to_string())?;
+    }
+    let legacy = app_data_dir.join("round_data.json");
+    if legacy.exists() {
+        fs::remove_file(&legacy).map_err(|e| e.to_string())?;
+    }
+    Ok(())
 }
 
 /// 原子写入：写临时文件后重命名，防止部分写入导致数据损坏
@@ -79,6 +177,37 @@ async fn process_move(
     .await
     .map_err(|e| format!("Task failed: {}", e))?;
 
+    Ok(result)
+}
+
+/// 批量回放命令：一次应用连续落子，长回放拖动时避免每步一次 IPC。
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReplayMovesResult {
+    board: GameBoard,
+    applied: usize,
+}
+
+#[tauri::command(rename = "replay_moves")]
+async fn replay_moves_cmd(
+    board: GameBoard,
+    size: usize,
+    max_players: usize,
+    border_mode: BorderMode,
+    cap_mode: Option<CapMode>,
+    cap_style: Option<CapStyle>,
+    moves: Vec<[u64; 4]>,
+) -> Result<ReplayMovesResult, String> {
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut b = board;
+        let applied = apply_replay_moves(
+            &mut b, size, max_players, border_mode,
+            cap_mode.unwrap_or_default(), cap_style.unwrap_or_default(), &moves,
+        );
+        ReplayMovesResult { board: b, applied }
+    })
+    .await
+    .map_err(|e| format!("Task failed: {}", e))?;
     Ok(result)
 }
 
@@ -479,13 +608,18 @@ async fn save_round_history(
     data: Vec<TurnHistory>,
 ) -> Result<(), String> {
     let dir = state.app_data_dir.lock().map_err(|e| e.to_string())?;
-    let path = get_round_path(&dir);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    let json = serde_json::to_string(&data).map_err(|e| e.to_string())?;
-    atomic_write(&path, &json)?;
-    Ok(())
+    clear_round_dir(&dir)?;
+    append_round_to_dir(&dir, &data)
+}
+
+/// 追加一段回合历史。长局溢出时只写新段和最后一个小 chunk，不再整份重写。
+#[tauri::command]
+async fn append_round_history(
+    state: tauri::State<'_, AppState>,
+    data: Vec<TurnHistory>,
+) -> Result<(), String> {
+    let dir = state.app_data_dir.lock().map_err(|e| e.to_string())?;
+    append_round_to_dir(&dir, &data)
 }
 
 /// 从磁盘加载对局回合历史
@@ -494,12 +628,7 @@ async fn load_round_history(
     state: tauri::State<'_, AppState>,
 ) -> Result<Vec<TurnHistory>, String> {
     let dir = state.app_data_dir.lock().map_err(|e| e.to_string())?;
-    let path = get_round_path(&dir);
-    if !path.exists() {
-        return Ok(Vec::new());
-    }
-    let content = fs::read_to_string(&path).map_err(|e| e.to_string())?;
-    serde_json::from_str(&content).map_err(|e| e.to_string())
+    load_round_from_dir(&dir)
 }
 
 /// 清除对局回合历史文件
@@ -508,11 +637,7 @@ async fn clear_round_history(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), String> {
     let dir = state.app_data_dir.lock().map_err(|e| e.to_string())?;
-    let path = get_round_path(&dir);
-    if path.exists() {
-        fs::remove_file(&path).map_err(|e| e.to_string())?;
-    }
-    Ok(())
+    clear_round_dir(&dir)
 }
 
 #[tauri::command]
@@ -813,6 +938,7 @@ pub fn run() {
             open_external,
             install_update,
             process_move,
+            replay_moves_cmd,
             rate_board,
             save_game_history,
             load_game_history,
@@ -826,6 +952,7 @@ pub fn run() {
             clear_game_state,
             exit_app,
             save_round_history,
+            append_round_history,
             load_round_history,
             clear_round_history,
             lan::lan_host,
@@ -1870,5 +1997,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn test_history_records(from: u32, n: u32) -> Vec<TurnHistory> {
+        (0..n)
+            .map(|i| TurnHistory {
+                turn: from + i,
+                snapshot: std::collections::HashMap::new(),
+                mv: Some([(from + i) as u64, 0, 0, 0]),
+                rating: None,
+                cheat: None,
+                final_clear: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn round_history_chunks_append_without_rewriting_all() {
+        let dir = std::env::temp_dir().join(format!(
+            "chain_chess_round_chunks_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        // 400 + 200 条：先写满第一个 500 条 chunk，再溢出到第二个
+        append_round_to_dir(&dir, &test_history_records(0, 400)).unwrap();
+        append_round_to_dir(&dir, &test_history_records(400, 200)).unwrap();
+        let chunks = round_chunk_files(&dir);
+        assert_eq!(chunks.len(), 2, "600 条应分成 500 + 100 两个 chunk");
+        let loaded = load_round_from_dir(&dir).unwrap();
+        assert_eq!(loaded.len(), 600);
+        assert!(loaded.iter().enumerate().all(|(i, h)| h.turn == i as u32));
+        assert_eq!(loaded[0].mv.unwrap()[0], 0);
+        assert_eq!(loaded[599].mv.unwrap()[0], 599);
+
+        // 旧版单文件在第一次追加时迁成分块，旧文件被清掉
+        let legacy = dir.join("legacy");
+        fs::create_dir_all(&legacy).unwrap();
+        let old = test_history_records(0, 3);
+        atomic_write(
+            &legacy.join("round_data.json"),
+            &serde_json::to_string(&old).unwrap(),
+        ).unwrap();
+        append_round_to_dir(&legacy, &test_history_records(3, 2)).unwrap();
+        assert!(!legacy.join("round_data.json").exists(), "迁移后旧文件应清理");
+        let loaded2 = load_round_from_dir(&legacy).unwrap();
+        assert_eq!(loaded2.len(), 5);
+        assert_eq!(loaded2[4].mv.unwrap()[0], 4);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

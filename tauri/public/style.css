@@ -1299,6 +1299,25 @@ body.orbs-on .orb-container{display:block}
 .player-modal h3{font-size:1rem;font-weight:600;margin-bottom:10px;text-align:center}
 .player-modal .form-row{margin:6px 0}
 .player-modal .form-row label{font-size:.78rem;color:var(--dim);font-weight:500;display:flex;justify-content:space-between;align-items:center}
+.color-presets{display:flex;flex-wrap:wrap;gap:6px}
+.color-swatch{
+  width:26px;height:26px;border-radius:50%;border:2px solid transparent;padding:0;
+  cursor:pointer;touch-action:manipulation;flex-shrink:0;
+  box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.25);
+  transition:transform .15s,border-color .15s,box-shadow .15s;
+}
+.color-swatch:active{transform:scale(.9)}
+.color-swatch.selected{
+  border-color:#fff;
+  box-shadow:0 0 0 2px var(--accent),0 2px 8px rgba(0,0,0,.35);
+}
+.color-custom{display:flex;align-items:center;gap:8px;margin-top:7px}
+.color-custom input[type="color"]{
+  width:44px;height:34px;padding:0;border:1px solid var(--border);border-radius:8px;
+  background:var(--glass-w-04);cursor:pointer;flex-shrink:0;
+}
+.color-custom input[type="text"]{flex:1;min-width:0;letter-spacing:.5px;text-transform:uppercase}
+.color-custom input[type="text"].player-color-invalid{border-color:var(--danger,#ff6060)}
 .player-modal .form-row input[type="text"]{
   width:100%;padding:10px 12px;
   border:1px solid var(--border);border-radius:8px;
@@ -1938,3 +1957,132 @@ html:not([data-theme]){color-scheme:light dark}
 .db-confirm-warn b{font-weight:700}
 .db-confirm-principle{font-size:.8rem;line-height:1.7;color:var(--text);background:var(--glass-w-04);border:1px solid var(--glass-w-08);border-radius:var(--radius-sm);padding:10px 12px}
 .db-confirm-principle strong{color:var(--accent)}
+
+/* ═══════ UI 打磨：更快的反馈、更稳的滚动、更清晰的焦点 ═══════ */
+:root{
+  --ease-out-ui:cubic-bezier(.23,1,.32,1);
+  --ease-in-out-ui:cubic-bezier(.77,0,.175,1);
+  --dur-press:110ms;
+  --dur-fast:160ms;
+  --dur-med:220ms;
+  --dur-page:280ms;
+}
+::selection{background:rgba(240,179,75,.28);color:var(--text)}
+::placeholder{color:var(--dim);opacity:.82}
+:where(button,a,[role="button"]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h2,h3{text-wrap:balance}
+.player-tag .cnt,.history-item .h-time,.rank-stat{font-variant-numeric:tabular-nums}
+
+/* 统一交互元素只过渡实际会变的属性；不再用 transition:all 或慢速 backdrop-filter 过渡 */
+.glass-btn,.mode-card,.game-config-btn,.history-item,.player-config-item,
+.size-btn,.gb,.hf-chip,.alg-mini .am-btn,.toggle-group .tg-btn,.color-swatch,.start-btn,
+.lan-btn,.player-tag,.player-tag .cnt,#autoSkipBtn,#pauseBtn,#undoBtn,#cheatBtn,
+#fastFinishBtn,#aiHelpBtn,#about .about-nav,.rank-item,.color-opt,#skipChainBtn{
+  transition:transform var(--dur-fast) var(--ease-out-ui),
+             border-color var(--dur-fast) ease,
+             background-color var(--dur-fast) ease,
+             color var(--dur-fast) ease,
+             box-shadow var(--dur-med) ease,
+             opacity var(--dur-fast) ease;
+}
+@media (prefers-reduced-motion:no-preference){
+  .glass-btn:active,.mode-card:active,.game-config-btn:active,.history-item:active,
+  .player-config-item:active,.size-btn:active,.gb:active,.hf-chip:active,
+  .alg-mini .am-btn:active,.toggle-group .tg-btn:active,.start-btn:active,.lan-btn:active,
+  #autoSkipBtn:active,#pauseBtn:active,#undoBtn:active,#cheatBtn:active,
+  #fastFinishBtn:active,#aiHelpBtn:active,#about .about-nav:active,.rank-item:active,
+  .color-opt:active{
+    transform:scale(.97);
+    transition:transform var(--dur-press) var(--ease-out-ui),
+               border-color var(--dur-press) ease,
+               background-color var(--dur-press) ease,
+               color var(--dur-press) ease,
+               box-shadow var(--dur-press) ease,
+               opacity var(--dur-press) ease;
+  }
+}
+.game-config-btn .gc-btn-arrow{transition:transform var(--dur-fast) var(--ease-out-ui)}
+.game-config-btn:hover .gc-btn-arrow{transform:translateX(3px)}
+
+/* 页面/弹窗进入：短、轻、不缩放整页文字，减少重绘和模糊感 */
+@keyframes pageEnterRefined{
+  from{opacity:0;transform:translateY(10px)}
+  to{opacity:1;transform:translateY(0)}
+}
+@keyframes pageLeaveRefined{
+  from{opacity:1;transform:translateY(0)}
+  to{opacity:0;transform:translateY(-6px)}
+}
+.screen.active{animation:pageEnterRefined var(--dur-page) var(--ease-out-ui) both}
+.screen.leaving{animation:pageLeaveRefined 180ms ease both}
+@keyframes modalInRefined{
+  from{opacity:0;transform:translateY(10px) scale(.98)}
+  to{opacity:1;transform:none}
+}
+.modal-inner{animation:modalInRefined var(--dur-med) var(--ease-out-ui)}
+
+/* 小屏弹窗可滚动：输入框/长说明不再顶出安全区 */
+.modal{
+  padding:16px 14px;
+  padding-top:calc(16px + env(safe-area-inset-top,0px));
+  padding-bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  overscroll-behavior:contain;
+}
+.modal-inner{
+  max-height:calc(100vh - 32px);
+  max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+}
+
+/* 长列表/弹窗滚动统一惯性、细滚轮和边界回弹 */
+.history-list,.modal-inner,.hint-body,.player-config-list,.about-scroll,.form-eve-config,.db-ai-detail{
+  scrollbar-width:thin;
+  scrollbar-color:var(--glass-w-16) transparent;
+  overscroll-behavior:contain;
+  -webkit-overflow-scrolling:touch;
+}
+.history-list::-webkit-scrollbar,.modal-inner::-webkit-scrollbar,.hint-body::-webkit-scrollbar,
+.player-config-list::-webkit-scrollbar,.about-scroll::-webkit-scrollbar,
+.form-eve-config::-webkit-scrollbar,.db-ai-detail::-webkit-scrollbar{width:5px;height:5px}
+.history-list::-webkit-scrollbar-thumb,.modal-inner::-webkit-scrollbar-thumb,.hint-body::-webkit-scrollbar-thumb,
+.player-config-list::-webkit-scrollbar-thumb,.about-scroll::-webkit-scrollbar-thumb,
+.form-eve-config::-webkit-scrollbar-thumb,.db-ai-detail::-webkit-scrollbar-thumb{
+  background:var(--glass-w-16);border-radius:999px;
+}
+.history-list{padding-right:2px}
+.history-item{content-visibility:auto;contain-intrinsic-size:auto 112px}
+
+/* 搜索/筛选与空状态 */
+.history-tools input[type="search"]{transition:border-color var(--dur-fast) ease,box-shadow var(--dur-med) ease}
+.history-tools input[type="search"]:focus{box-shadow:0 0 0 3px rgba(240,179,75,.14)}
+.empty{
+  width:100%;margin:8px 0;padding:26px 16px;text-align:center;
+  color:var(--dim);font-size:var(--text-sm);line-height:var(--leading-relaxed);
+  border:1px dashed var(--glass-w-12);border-radius:var(--radius-sm);
+  background:var(--glass-w-03);
+}
+
+/* 多玩家时标签更紧凑，当前玩家只做轻微强调，避免整行跳动 */
+.player-bar{gap:6px 8px}
+.player-tag.active{transform:scale(1.04)}
+
+/* 小屏密度 */
+@media (max-width:380px){
+  .modal{padding-left:10px;padding-right:10px}
+  .modal-inner{padding:22px 18px calc(16px + env(safe-area-inset-bottom,0px));border-radius:14px}
+  .history-item{padding:16px 14px}
+  .player-config-item{padding:8px 10px;min-height:44px}
+  #game .top{gap:4px}
+  #game .top-left{gap:4px}
+  .player-tag{padding:4px 10px;font-size:.69rem}
+}
+
+/* 用户要求降低透明度时，关闭大面积模糊合成，保留层次 */
+@media (prefers-reduced-transparency:reduce){
+  .glass-btn,.mode-card,.game-config-btn,.history-item,.modal-inner,
+  .settlement,.player-config-item,.size-btn,.gb,.start-btn,.lan-btn{
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  }
+}

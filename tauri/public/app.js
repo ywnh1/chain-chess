@@ -93,6 +93,39 @@ function applyOrbs(){
 const COLORS=['#E74C3C','#F1C40F','#3498DB','#2ECC71','#9B59B6','#E91E63','#1ABC9C','#F39C12','#8B5E3C','#5D6D7E'];
 const COLORS_LIGHT=['rgba(231,76,60,.08)','rgba(241,196,15,.08)','rgba(52,152,219,.08)','rgba(46,204,113,.08)','rgba(155,89,182,.08)','rgba(233,30,99,.08)','rgba(26,188,156,.08)','rgba(243,156,18,.08)','rgba(139,94,60,.08)','rgba(93,109,126,.08)'];
 const COLOR_NAMES = ['红色','黄色','蓝色','绿色','紫色','粉色','青色','橙色','棕色','深灰色'];
+let _playerColors=null;   // 当前对局每位玩家的自定义颜色；null 表示按预设顺序
+/// 把用户输入的色号规范成 #RRGGBB。只接受 3/6 位十六进制，其他一律拒绝：
+/// 这些值会写进 style，历史记录还可能来自导入文件，必须在入口收口。
+function normalizeHexColor(v){
+  if(typeof v!=='string')return null;
+  var s=v.trim();
+  if(!/^#?[0-9a-fA-F]{3}([0-9a-fA-F]{3})?$/.test(s))return null;
+  if(s[0]==='#')s=s.slice(1);
+  if(s.length===3)s=s[0]+s[0]+s[1]+s[1]+s[2]+s[2];
+  return '#'+s.toUpperCase();
+}
+/// 补齐人数并校验颜色；缺省/非法槽位回到预设顺序，老存档因此照旧可读。
+function normalizePlayerColors(src,n){
+  var arr=[];
+  for(var i=0;i<n;i++){
+    var c=Array.isArray(src)?normalizeHexColor(src[i]):null;
+    arr.push(c||COLORS[i%COLORS.length]);
+  }
+  return arr;
+}
+function playerColor(p,colors){
+  var src=colors||_playerColors;
+  var c=src&&normalizeHexColor(src[p]);
+  return c||COLORS[p%COLORS.length]||'#888';
+}
+function playerSoftColor(p,colors){
+  var m=/^#([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})([0-9A-Fa-f]{2})$/.exec(playerColor(p,colors));
+  if(!m)return 'rgba(255,255,255,.06)';
+  return 'rgba('+parseInt(m[1],16)+','+parseInt(m[2],16)+','+parseInt(m[3],16)+',.08)';
+}
+function colorsOfRecord(r,count){
+  return normalizePlayerColors(r&&r.colors, count||(r&&r.playerCount)||COLORS.length);
+}
 // 棋盘边界模式描述
 /// 把历史/存档里的阈值规范成当前支持的取值。
 ///
@@ -175,7 +208,7 @@ function applyTheme(theme){
   }catch(e){}
   // 游戏进行中：setBg 设置的内联背景会覆盖主题背景，切主题时用当前玩家色重新刷新
   try{
-    if(gameMode&&!gameOver&&typeof curPlayer==='number'&&curPlayer>=0&&curPlayer<COLORS.length&&typeof setBg==='function')setBg(curPlayer);
+    if(gameMode&&!gameOver&&typeof curPlayer==='number'&&curPlayer>=0&&typeof setBg==='function')setBg(curPlayer);
   }catch(e){}
 }
 
@@ -904,10 +937,13 @@ let aiAlgorithm='strategy';
 let aiDepth=2;
 let aiConfigs={}; // per-AI configs for eve mode
 let gameCount=0;
+let _aiTurnToken=0;   // 一键终局/重开时递增，让还在等待的旧 AI 回合自行放弃
+let _stateSaveBusy=false, _stateSaveDirty=false;   // 连续落子时合并自动存档请求
 let eliminatedPlayers=new Set();
 var eliminationRounds=[];
 var eliminationInfo={}; // pid -> 击败者 pid（被谁淘汰）
 let gameHistory=[];
+let historyRecordTotal=0;   // 本局历史总条数（含初始快照）；溢出裁剪后仍保持真实步数
 let chainStats={};
 let maxChainOverall={player:null,length:0};
 
@@ -2250,6 +2286,7 @@ function lanBeginGame(cfg){
   maxChainOverall = {player:null, length:0};
   _colorNames = {};
   for(let i = 0; i < maxPlayers; i++) _colorNames[i] = (cfg.names && cfg.names[i]) || ('玩家' + (i + 1));
+  _playerColors = normalizePlayerColors(cfg.colors, maxPlayers);
   resetGameClock();   // 联机开局：本局用时归零
   recordHistory();
   renderBoard(true);
@@ -2676,6 +2713,7 @@ function loadHistoryList(){
   let el=document.getElementById('historyList');
   // 列表要重建：先退出多选，否则选中集合会指向已经不存在的行
   if(_multiSelectActive)exitMultiSelect();
+  _historyRecords={};   // 列表重建后旧记录不再被引用，避免清空/批量删除后占内存
   el.innerHTML='<div class="empty">加载中...</div>';
   tauriInvoke('load_game_history').then(raw=>{
     const all=Array.isArray(raw)?raw:[];
@@ -2686,6 +2724,7 @@ function loadHistoryList(){
       return;
     }
     el.innerHTML='';
+    const frag=document.createDocumentFragment();
     // 倒序显示（最新的在前），未完成的排在前面
     let unfinishedRecords = [];
     let finishedRecords = [];
@@ -2728,7 +2767,7 @@ function loadHistoryList(){
       const chk=div.querySelector('.sel-chk');
       if(chk)chk.onclick=function(e){e.stopPropagation();if(!_multiSelectActive)enterMultiSelect();toggleSelection(r.id)};
       initLongPress(div,r.id);
-      el.appendChild(div);
+      frag.appendChild(div);
     }
     // 已完成的历史记录
     for(let r of finishedRecords){
@@ -2737,7 +2776,7 @@ function loadHistoryList(){
       div.dataset.recordId=r.id;
       let modeLabel=r.mode==='ai'?'AI对战':(r.mode==='eve'?'AI斗蛐蛐':'本地对战');
       let winnerName=(r.colorNames&&r.colorNames[r.winner])||(r.winner!==null&&r.winner!==undefined?`玩家 ${r.winner+1}`:'平局');
-      let winnerColor=r.winner!==null&&r.winner!==undefined?COLORS[r.winner]||'#888':'#888';
+      let winnerColor=r.winner!==null&&r.winner!==undefined?playerColor(r.winner,colorsOfRecord(r,r.playerCount||maxPlayers)):'#888';
       div.style.cursor='pointer';
       div.onclick=function(){const rid=parseInt(this.dataset.recordId);const r=_historyRecords[rid];if(r)showHistoryDetail(r)};
       div.innerHTML=`
@@ -2767,6 +2806,7 @@ function loadHistoryList(){
             capMode: rec.capMode || '4',
             gameCount: rec.gameCount || 0,
             colorNames: rec.colorNames,
+            colors: colorsOfRecord(rec,rec.playerCount||maxPlayers),
             history: historyData,
           });
         };
@@ -2775,8 +2815,9 @@ function loadHistoryList(){
       const chk=div.querySelector('.sel-chk');
       if(chk)chk.onclick=function(e){e.stopPropagation();if(!_multiSelectActive)enterMultiSelect();toggleSelection(r.id)};
       initLongPress(div,r.id);
-      el.appendChild(div);
+      frag.appendChild(div);
     }
+    el.appendChild(frag);
   }).catch(()=>{
     el.innerHTML='<div class="empty">暂无历史记录</div>';
   }).finally(() => {
@@ -3062,6 +3103,7 @@ async function deleteSelectedRecords(){
   try{
     await tauriInvoke('delete_game_history_records',{recordIds:ids});
     alert(`已删除 ${ids.length} 条记录`);
+    for(const id of ids) delete _historyRecords[id];
     exitMultiSelect();
     loadHistoryList();
   }catch(e){
@@ -3072,6 +3114,7 @@ async function deleteSelectedRecords(){
 function clearHistory(){
   if(!confirm('确定要清空所有历史记录吗？此操作不可恢复。'))return;
   tauriInvoke('clear_game_history').then(()=>{
+    _historyRecords={};
     document.getElementById('historyList').innerHTML='<div class="empty">历史记录已清空</div>';
     exitMultiSelect();
   }).catch(e=>{
@@ -3144,6 +3187,8 @@ function compactHistory(history, playerCount){
   // 场面评分也要存：结算页和历史详情的评分曲线靠它。
   // 缺失时留 null，展开时该步就没有评分点。
   let rating=null;
+  // 兜底终局清掉非赢家棋子的标记；回放靠它重现最终盘面。
+  let finalClear=null;
   for(let t=0;t<n;t++){
     const snap=history[t].snapshot||{};
     for(let p=0;p<playerCount;p++){
@@ -3161,6 +3206,10 @@ function compactHistory(history, playerCount){
       if(!cheat)cheat=new Array(n).fill(null);
       cheat[t]=history[t].cheat;
     }
+    if(history[t].finalClear!==undefined&&history[t].finalClear!==null){
+      if(!finalClear)finalClear=new Array(n).fill(null);
+      finalClear[t]=history[t].finalClear;
+    }
     const mv=history[t].mv;
     if(mv&&(mv.x!==undefined||Array.isArray(mv))){
       // 兼容对象 {x,y,player,seed} 与数组 [x,y,player,seed]（tauri round_history 存数组）
@@ -3170,6 +3219,7 @@ function compactHistory(history, playerCount){
   const out={c:true,t:n,p:pieces,pt:points,m:mvList};
   if(rating) out.r=rating;
   if(cheat) out.ch=cheat;
+  if(finalClear) out.fc=finalClear;
   return out;
 }
 // 将紧凑格式展开为逐回合快照格式（供图表渲染用）
@@ -3191,6 +3241,7 @@ function expandHistory(compact, playerCount){
     // 展开评分：任一人该步有值才建数组，避免全 null 的空数组干扰判断。
     // 缺失的点保持 null（不能补 0）：补 0 会在曲线上画出一次虚假的暴跌
     if(compact.ch&&compact.ch[t])rec.cheat=compact.ch[t];
+    if(compact.fc&&compact.fc[t]!==undefined&&compact.fc[t]!==null)rec.finalClear=compact.fc[t];
     if(compact.r&&compact.r.some(function(arr){return arr&&arr[t]!==null&&arr[t]!==undefined;})){
       rec.rating=[];
       for(let p=0;p<playerCount;p++){
@@ -3252,6 +3303,7 @@ async function saveGameHistory(winner, mode, aiAlg, aiDp, historyArg){
         rankMetric: playerBarMetric || 'ml',
         winner: winner !== null && winner !== undefined ? winner : null,
         colorNames: toColorNamesArray(window._colorNames || COLOR_NAMES),
+        colors: normalizePlayerColors(_playerColors, maxPlayers),
         chainStats: chainStats,
         maxChain: maxChainOverall,
         finished: true,
@@ -3296,6 +3348,7 @@ async function saveUnfinishedGameHistory(){
   const _aiAlgorithm = aiAlgorithm || "";
   const _aiDepth = aiDepth || 0;
   const _colorNames = window._colorNames || COLOR_NAMES;
+  const _playerColorsSnap = _playerColors ? _playerColors.slice() : null;
   // 本局已用时间。此刻就把时钟冻结，退出期间的墙钟一律不算进本局。
   const _elapsedMs = Math.round(freezeGameClock());
   // 先同步保存当前游戏状态（确保 exitGame 等后续清理前已保存）
@@ -3332,13 +3385,18 @@ async function saveUnfinishedGameHistory(){
     chainStats: _chainStats,
     maxChainOverall: _maxChainOverall,
     gameCount: _gameCount,
+    historyRecordTotal: fullHistory.length,
+    boardCells: _boardCells,
+    borderMode: borderMode || 'default',
     capMode: capMode || '4',
     capStyle: capStyle || 'one-two',
     winCondition: winCondition || 'last',
     rankMetric: playerBarMetric || 'ml',
     aiAlgorithm: _aiAlgorithm,
     aiDepth: _aiDepth,
+    cheatEnabled: !!cheatEnabled,
     colorNames: toColorNamesArray(_colorNames),
+    colors: _playerColorsSnap ? normalizePlayerColors(_playerColorsSnap, _maxPlayers) : null,
     aiCount: _aiPlayers.length,
     undoStack: [],
     savedHistory: fullHistory.length > 0 ? compactHistory(fullHistory, _maxPlayers) : null,
@@ -3372,6 +3430,7 @@ async function saveUnfinishedGameHistory(){
         boardCells: _boardCells,
         winner: null,
         colorNames: toColorNamesArray(_colorNames),
+        colors: _playerColorsSnap ? normalizePlayerColors(_playerColorsSnap, _maxPlayers) : null,
         chainStats: _chainStats,
         maxChain: _maxChainOverall,
         finished: false,
@@ -3435,7 +3494,9 @@ function loadGameFromState(saved){
   capStyle = saved.capStyle || "one-two";
   winCondition = saved.winCondition || "last";
   playerBarMetric = saved.rankMetric || "ml";
-  cheatEnabled = !!saved.cheatEnabled;
+  // 未完成历史里的 gameState 曾经漏写 cheatEnabled；旧记录缺这个字段时
+  // 按当前默认值（本地对局开启作弊）恢复，免得从历史继续后按钮消失。
+  cheatEnabled = saved.cheatEnabled === undefined ? true : !!saved.cheatEnabled;
   // 降级边界与 3/5 级爆炸互斥：旧存档冲突时降级优先，阈值归 4
   if(borderMode==='degrade'&&(capMode==='3'||capMode==='5'))capMode='4';
 
@@ -3462,6 +3523,8 @@ function loadGameFromState(saved){
   if(saved.eliminationInfo)eliminationInfo = saved.eliminationInfo;
 
   _colorNames = saved.colorNames || COLOR_NAMES;
+  _playerColors = normalizePlayerColors(saved.colors, maxPlayers);
+  boardCells = saved.boardCells || null;
   chainStats = saved.chainStats || {};
   maxChainOverall = saved.maxChainOverall || {player:null,length:0};
 
@@ -3472,7 +3535,12 @@ function loadGameFromState(saved){
       gameHistory = expanded;
     }
   }
-  recordHistory();
+  if(gameHistory.length===0){
+    recordHistory();   // 只有完全没有历史时才补初始快照
+  }else{
+    // 恢复的历史已经包含当前局面；以前这里再 recordHistory() 会凭空多出一步
+    historyRecordTotal=Math.max(saved.historyRecordTotal||0, gameHistory.length);
+  }
 
   renderBoard(true);
   show("game");
@@ -3486,12 +3554,16 @@ function loadGameFromState(saved){
 function saveCurrentGameState(historyOverride){
   if(!gameMode||gameOver)return;
   if(gameMode==='lan')return;   // 同上：联机对局不做本地断点
+  if(_stateSaveBusy){_stateSaveDirty=true;return;}
+  _stateSaveBusy=true;_stateSaveDirty=false;
   // historyOverride 可选：外部传入完整历史（解决刷盘后 gameHistory 不全的问题）
   const hist = historyOverride || gameHistory;
   // 构建用于恢复的完整游戏状态
   const state = {
     board: board,
     size: size,
+    cols: cols,
+    boardCells: boardCells || null,
     maxPlayers: maxPlayers,
     curPlayer: curPlayer,
     firstMovePos: firstMovePos,
@@ -3500,15 +3572,17 @@ function saveCurrentGameState(historyOverride){
     aiConfigs: aiConfigs || {},
     eliminatedPlayers: Array.from(eliminatedPlayers),
     eliminationInfo: {...eliminationInfo},
-    chainStats: JSON.parse(JSON.stringify(chainStats || {})),
+    chainStats: chainStats || {},
     maxChainOverall: maxChainOverall ? {...maxChainOverall} : {player:null,length:0},
     gameCount: gameCount || 0,
+    historyRecordTotal: historyRecordTotal,
     borderMode: borderMode || 'default',
     capMode: capMode || '4',
     aiAlgorithm: aiAlgorithm || '',
     cheatEnabled: !!cheatEnabled,
     aiDepth: aiDepth || 0,
     colorNames: _colorNames || COLOR_NAMES,
+    colors: _playerColors ? normalizePlayerColors(_playerColors, maxPlayers) : null,
     aiCount: (aiPlayers && aiPlayers.size) || 0,
     undoStack: [],
     // 保存回合历史（紧凑格式，用于图表渲染）
@@ -3518,7 +3592,16 @@ function saveCurrentGameState(historyOverride){
     elapsedMs: Math.round(clockNowMs()),
   };
   const json = JSON.stringify(state);
-  tauriInvoke('save_game_state', {stateJson: json}).catch(e => logWarn('Save game state failed:', e));
+  let req;
+  try{ req=tauriInvoke('save_game_state', {stateJson: json}); }
+  catch(e){ req=Promise.reject(e); }
+  Promise.resolve(req).catch(e=>logWarn('Save game state failed:', e)).then(function(){
+    _stateSaveBusy=false;
+    if(_stateSaveDirty){
+      _stateSaveDirty=false;
+      if(gameMode&&!gameOver&&gameMode!=='lan')saveCurrentGameState();
+    }
+  });
 }
 function loadSavedGameState(){
   return tauriInvoke('load_game_state').then(json => {
@@ -3528,6 +3611,7 @@ function loadSavedGameState(){
 }
 function clearSavedGameState(){
   _unfinishedHistorySaved = false;
+  _stateSaveDirty=false;
   // 清除 localStorage 中的未完成游戏备份
   try {
     localStorage.removeItem('unfinishedGameRecord');
@@ -3977,14 +4061,15 @@ function onBeFileChosen(ev){
 // ─── 历史存储管理（内存+磁盘两层） ───
 const HISTORY_MEM_MAX=500;  // 内存上限，超出则刷盘
 const HISTORY_MEM_KEEP=100; // 刷盘后保留条数
+let _overflowFlushBusy=false;
 
 /// 传给引擎的「已落手数」（前两轮免疫碾压判胜靠它）。
 ///
 /// 别直接写 gameHistory.length 之外的算法：开局/读档时都会先 recordHistory()
-/// 写一条 mv=null 的初始快照，于是「落子前的 length」恰好等于「落子后的实际手数」。
+/// 写一条 mv=null 的初始快照，于是「落子前的记录数」恰好等于「落子后的实际手数」。
 /// check_win 正是在落子之后调的，两边刚好抵消，不存在 off-by-one。
-/// 改这里之前先确认初始快照仍然写入，否则保护期会整体错手。
-function movesPlayedNow(){return gameHistory.length;}
+/// 这里用不受溢出裁剪影响的 historyRecordTotal。
+function movesPlayedNow(){return historyRecordTotal;}
 
 function recordHistory(mv,cheat){
   let sn={};
@@ -3996,13 +4081,14 @@ function recordHistory(mv,cheat){
   const rec={turn:gameHistory.length,snapshot:sn,mv:mv||null};
   if(cheat)rec.cheat=cheat;   // 普通落子不带这个字段，保持老记录格式
   gameHistory.push(rec);
+  historyRecordTotal++;
   // 超过内存上限→异步溢出到磁盘（不阻塞落子）
   if(gameHistory.length>HISTORY_MEM_MAX){
     setTimeout(()=>flushOverflowHistory(),0);
   }
   // 每步落子后保存游戏状态，确保异常退出时可继续
   saveCurrentGameState();
-  scheduleRating();
+  scheduleRating(rec);
 }
 
 /* ═══ 场面评分（ML）═══
@@ -4015,20 +4101,34 @@ function recordHistory(mv,cheat){
  * 结算页的评分曲线就画到一半断掉。
  */
 let _ratingBusy = false;
-const _ratingPending = [];   // [{idx, gen, board}]：每步的局面引用，排队等推理
+const _ratingPending = [];   // [{rec, gen, board}]：直接记历史对象，溢出重排后也不会写错步
 let _ratingGen = 0;          // 每局代号：换局/刷盘后旧队列的索引就失效了
-function scheduleRating(){
-  const idx = gameHistory.length - 1;
-  if(idx < 0) return;
+function scheduleRating(rec){
+  // 兼容旧调用：没有传历史对象时，取刚记录的最后一条
+  if(!rec) rec = gameHistory[gameHistory.length - 1];
+  if(!rec) return;
   // board 每步都被替换成新对象，这里的引用就是该步的定格局面，后端只读
-  _ratingPending.push({idx: idx, gen: _ratingGen, board: board});
+  _ratingPending.push({rec: rec, gen: _ratingGen, board: board});
   // ponytail: 队列只增不裁剪；一局最多几千步，且刷盘会重建历史，内存可控。
   // 升级路径：若需要硬上限，丢最旧的待评项前先记一条日志。
   drainRatingQueue();
 }
+let _playerBarRaf=0;
+/// 评分连胜时不要每条都重建整条玩家条；一帧最多更新一次。
+function schedulePlayerBarRender(){
+  if(_playerBarRaf)return;
+  if(typeof requestAnimationFrame==='function'){
+    _playerBarRaf=requestAnimationFrame(function(){
+      _playerBarRaf=0;
+      renderPlayerBar();
+    });
+  }else{
+    renderPlayerBar();
+  }
+}
 function drainRatingQueue(){
   if(_ratingBusy) return;
-  const job = _ratingPending.shift();
+  const job = _ratingPending[0];
   if(!job) return;
   _ratingBusy = true;
   tauriInvoke('rate_board', {
@@ -4036,19 +4136,58 @@ function drainRatingQueue(){
     borderMode: borderMode, capMode: capMode,
   }).then(function(list){
     // 代不匹配说明已经换局（或历史刷盘重建），这份结果属于上一局，丢掉
-    if(Array.isArray(list) && job.gen === _ratingGen && gameHistory[job.idx]) gameHistory[job.idx].rating = list;
+    if(Array.isArray(list) && job.gen === _ratingGen) job.rec.rating = list;
     // 局内排名要按 ML 分排序：算完存进缓存再重绘一次玩家条。
     // 少了这一步，「局内排名依据 = ML 评分」永远不会生效 ——
     // renderPlayerBar 读到 null 就退回棋子数，用户看到的一直是棋子数。
     if(Array.isArray(list)){
       _liveRating = list;
-      try{ renderPlayerBar(); }catch(e){}
+      try{ schedulePlayerBarRender(); }catch(e){}
     }
   }).catch(function(){
     // 引擎不支持（PWA）/ 计算失败：不补评分，图表里自然跳过这一步
   }).then(function(){
+    const at=_ratingPending.indexOf(job);
+    if(at>=0)_ratingPending.splice(at,1);
     _ratingBusy = false;
     drainRatingQueue();
+  });
+}
+
+/// 等指定历史的评分完成。溢出裁剪前只等即将刷盘的那一段，
+/// 新落子的评分继续排队，不会把旧评分写到新索引上。
+function waitForRatings(records){
+  const target=new Set(records);
+  return new Promise(function(resolve){
+    (function poll(){
+      let waiting=false;
+      for(const job of _ratingPending){
+        if(target.has(job.rec)){waiting=true;break;}
+      }
+      if(!waiting)resolve();
+      else setTimeout(poll,20);
+    })();
+  });
+}
+
+/// 等真实段落的评分队列清空。一键终局马上要 flush 历史；不等的话，
+/// 最后几步的 rating 会连同队列一起被清掉，图表就缺一段。
+function waitForRatingIdle(){
+  return new Promise(function(resolve){
+    (function poll(){
+      if(!_ratingBusy&&_ratingPending.length===0)resolve();
+      else setTimeout(poll,20);
+    })();
+  });
+}
+
+/// 等正在进行的溢出追加结束；结算/退出刷盘时避免同一段内存历史被同时追加两次。
+function waitForOverflowIdle(){
+  return new Promise(function(resolve){
+    (function poll(){
+      if(!_overflowFlushBusy)resolve();
+      else setTimeout(poll,20);
+    })();
   });
 }
 
@@ -4086,41 +4225,77 @@ function findBestMoves(history, playerCount){
 }
 
 async function flushOverflowHistory(){
-  const overflow=gameHistory.splice(0,gameHistory.length-HISTORY_MEM_KEEP);
-  for(let i=0;i<gameHistory.length;i++)gameHistory[i].turn=i;
-  let existing=[];
-  try{existing=await tauriInvoke('load_round_history')}catch(e){}
-  const merged=[...existing,...overflow];
-  for(let i=0;i<merged.length;i++)merged[i].turn=i;
-  await tauriInvoke('save_round_history',{data:merged}).catch(e=>logWarn('Flush overflow history failed:', e));
+  if(_overflowFlushBusy)return;
+  _overflowFlushBusy=true;
+  const gen=_ratingGen;
+  let failed=false;
+  try{
+    const overflowCount=gameHistory.length-HISTORY_MEM_KEEP;
+    if(overflowCount<=0)return;
+    // 只裁剪已经在内存里的这一段；等待它的评分完成后再裁剪，
+    // 评分任务持有历史对象，队列就不会再用旧索引写错位置。
+    const toTrim=gameHistory.slice(0,overflowCount);
+    await waitForRatings(toTrim);
+    if(gen!==_ratingGen)return;   // 期间换局/结算清空了历史
+    const overflow=gameHistory.slice(0,overflowCount);
+    try{
+      await tauriInvoke('append_round_history',{data:historyForDisk(overflow)});
+    }catch(e){
+      failed=true;
+      logWarn('Flush overflow history failed:', e);
+      return;
+    }
+    gameHistory.splice(0,overflowCount);
+    for(let i=0;i<gameHistory.length;i++)gameHistory[i].turn=i;
+  } finally {
+    _overflowFlushBusy=false;
+    // 等待/写盘期间又长过上限的话，补一次
+    if(failed)setTimeout(()=>flushOverflowHistory(),1000);
+    else if(gameHistory.length>HISTORY_MEM_MAX)setTimeout(()=>flushOverflowHistory(),0);
+  }
+}
+
+/** 前端历史对象 → Rust TurnHistory（mv 必须是 [x,y,player,seed] 数组） */
+function historyForDisk(list){
+  return list.map(function(h,i){
+    const m=normalizeMv(h.mv);
+    return {...h,turn:i,mv:m?[m.x,m.y,m.player,m.seed||0]:null};
+  });
 }
 
 /// 把所有内存历史刷到磁盘，返回完整历史（磁盘+内存合并排序）
 async function flushAndGetFullHistory(){
+  await waitForOverflowIdle();
+  let appended=true;
   if(gameHistory.length>0){
-    let existing=[];
-    try{existing=await tauriInvoke('load_round_history')}catch(e){}
-    const offset=existing.length;
-    const memOff=gameHistory.map((h,i)=>({...h,turn:offset+i}));
-    // 统一 mv 为数组 [x,y,player,seed]（Rust TurnHistory.mv 为 Option<[u64;4]>，对象格式会导致反序列化失败）
-    const merged=[...existing,...memOff].map(h=>{
-      const m=h.mv;
-      return {...h, mv: m ? (Array.isArray(m) ? [m[0],m[1],m[2],m[3]||0] : [m.x,m.y,m.player,m.seed||0]) : null};
-    });
-    await tauriInvoke('save_round_history',{data:merged}).catch(e=>logWarn('Save full history failed:', e));
-    gameHistory=[];
-    // 历史编号重置了，队列里的 idx 全部失效
-    _ratingGen++;_ratingPending.length=0;
+    try{
+      // 只追加内存中还没落盘的一段；Rust 端按 chunk 追加，不再整份重写。
+      await tauriInvoke('append_round_history',{data:historyForDisk(gameHistory)});
+      gameHistory=[];
+      historyRecordTotal=0;
+      // 历史编号重置了，队列里的 idx 全部失效
+      _ratingGen++;_ratingPending.length=0;
+    }catch(e){
+      appended=false;
+      logWarn('Append full history failed:', e);
+    }
   }
   let disk=[];
   try{disk=await tauriInvoke('load_round_history')}catch(e){}
+  if(!appended){
+    // 写盘失败时至少把完整历史返回给结算/图表，不丢内存里的最后一段
+    disk=[...disk,...historyForDisk(gameHistory)].map(function(h,i){return {...h,turn:i}});
+  }
+  historyRecordTotal=disk.length;
   return disk;
 }
 
 /// 新游戏时清空历史
 function resetRoundHistory(){
   gameHistory=[];
+  historyRecordTotal=0;
   _ratingGen++;_ratingPending.length=0;
+  _aiTurnToken++;   // 新局/读档后，上一局还在跑的 AI 回合不能再改棋盘
   tauriInvoke('clear_round_history').catch(e=>logWarn('Clear round history failed:', e));
 }
 
@@ -4621,11 +4796,14 @@ function renderBoard(force,popX,popY){
     if(force||!prev||prev.owner!==d.owner||prev.count!==d.count||_lastRenderPlayer!==curPlayer){
       el.innerHTML='';
       if(d.owner!==null){
+        const pc=playerColor(d.owner);
         if(d.owner===curPlayer){
           let bg=document.createElement('div');bg.className='bg p'+d.owner;
+          bg.style.background=pc;
           el.appendChild(bg);
         }
         let p=document.createElement('div');p.className='piece p'+d.owner;
+        p.style.background=pc;
         el.appendChild(p);
         drawDots(p,d.count);
         if(popX!==undefined&&i===popX&&j===popY)p.classList.add('pop');
@@ -4652,7 +4830,7 @@ function isLightTheme(){
 function setBg(pl){
   // 外观设置：关闭「游戏内背景跟随玩家色」时清掉内联背景，回到主题背景
   if(appSettings&&appSettings.bgFollow===false){document.body.style.background='';return;}
-  let h=COLORS[pl];
+  let h=playerColor(pl);
   if(!h||typeof h!=='string'||h.length!==7)return;  // 防御无效玩家索引：不设置背景，避免残留旧色
   let r=parseInt(h.substr(1,2),16),g=parseInt(h.substr(3,2),16),b=parseInt(h.substr(5,2),16);
   if(isLightTheme()){
@@ -4701,7 +4879,7 @@ function playerBarRanking(){
     if(va!==vb) return vb-va;
     return a-b;
   });
-  return {order, pieces, points, valueOf, useMl, metric};
+  return {order, pieces, points, valueOf, useMl, metric, hasAny};
 }
 
 /// 轮到 AI（或对局已结束）时隐藏「💡 建议」——那个按钮只对人类回合有意义
@@ -4720,9 +4898,9 @@ function renderPlayerBar(){
     let t=document.createElement('span');t.className='player-tag';
     if(p===curPlayer)t.classList.add('active');
     let alive=cnt[p]>0;
-    if(!alive&&board.some(r=>r.some(c=>c.owner!==null)))t.classList.add('elim');
-    t.style.background=COLORS_LIGHT[p];
-    t.style.color=COLORS[p];
+    if(!alive&&rk.hasAny)t.classList.add('elim');
+    t.style.background=playerSoftColor(p);
+    t.style.color=playerColor(p);
     let label=(_colorNames&&_colorNames[p])||(aiPlayers.has(p)?`AI ${p+1}`:`玩家 ${p+1}`);
     // 名字可能来自局域网对端，只用 textContent 插入
     t.textContent=label+' ';
@@ -4738,12 +4916,10 @@ function renderPlayerBar(){
     if(gameMode!=='lan')t.onclick=function(e){e.stopPropagation();openInGamePlayerConfig(p)};
     el.appendChild(t);
   }
-  // 回合计数。用 gameHistory.length（每次落子在 recordHistory 里 push 一条）。
-  // ponytail: 超长对局（>500 步）溢出刷盘后 gameHistory 会被裁剪，此时显示的是内存中保留的步数；
-  // 升级路径：若需要精确值，在 recordHistory 里另维护一个不受裁剪影响的全局计数器。
+  // 回合计数：historyRecordTotal 不受溢出裁剪影响；初始快照不算一步。
   let tc=document.createElement('span');
   tc.className='player-tag turn-tag';
-  tc.textContent='第 '+gameHistory.length+' 步';
+  tc.textContent='第 '+Math.max(0,historyRecordTotal-1)+' 步';
   el.appendChild(tc);
   updateAiHelpBtn();
   updateCheatBtn();
@@ -4847,7 +5023,8 @@ function updateFastFinishBtn(){
   const btn=document.getElementById('fastFinishBtn');
   if(!btn)return;
   // 联机禁用「一键终局」：它在本机模拟到终局，对端收不到，会直接分叉
-  const show=!gameOver&&gameMode!=='lan'&&allAliveAreAI()&&typeof board!=='undefined'&&board.length>0;
+  const show=!gameOver&&!fastFinishing&&!animating&&gameMode!=='lan'&&
+    allAliveAreAI()&&typeof board!=='undefined'&&board.length>0;
   btn.style.display=show?'inline-block':'none';
 }
 function showFastFinishOverlay(show){
@@ -4855,10 +5032,15 @@ function showFastFinishOverlay(show){
   if(ov)ov.style.display=show?'flex':'none';
 }
 function confirmFastFinish(){
+  if(animating){showMsg('AI 正在落子，等动画结束再试','');return;}
   openModal('fastFinishConfirm');
 }
 async function fastFinish(){
   if(gameOver||fastFinishing)return;
+  if(animating){showMsg('AI 正在落子，等动画结束再试','');return;}
+  // 作废正在等待的 AI 回合：否则它返回后会继续改写 board/gameHistory，
+  // 造成模拟段和真实段落交错，回放/图表/结算互相对不上。
+  _aiTurnToken++;
   fastFinishing=true;
   aiThinking=true;         // 拦截排队的 setTimeout(triggerAI) 与人类点击
   isPaused=true;           // 暂停游戏状态，后台棋盘不再继续
@@ -4874,6 +5056,11 @@ async function fastFinish(){
     const ac=aiConfigs[p]||{};
     cfgArg[p]={algorithm:ac.algorithm||aiAlgorithm,depth:ac.depth||aiDepth,randomScale:(ac.randomScale??10),evalKind:evalKindOf(ac)};
   }
+  const prevEliminated=new Set(eliminatedPlayers);
+  const prevRounds=eliminationRounds.map(function(r){return r.slice()});
+  const prevElimInfo={...eliminationInfo};
+  const prevChainStats=JSON.parse(JSON.stringify(chainStats||{}));
+  const prevMaxChain=maxChainOverall?{...maxChainOverall}:{player:null,length:0};
   try{
     const r=await tauriInvoke('simulate_to_end',{
       board:board,size:size,maxPlayers:maxPlayers,
@@ -4887,24 +5074,45 @@ async function fastFinish(){
       winCondition:winCondition,
       firstMovePos:firstMovePos,
       gameCount:gameCount,
-      // 一键终局从当前局面起跑，手数必须带上，否则前两轮免疫会重新生效
-      movesPlayed:movesPlayedNow(),
+      // simulate_to_end 在每步落子后判胜；movesPlayedNow() 含初始快照，
+      // 这里减 1 才是“开始模拟前真正落下的手数”，与正常对局口径一致。
+      movesPlayed:Math.max(0,movesPlayedNow()-1),
       aiConfigs:cfgArg
     });
     board=r.board;
-    eliminatedPlayers=new Set(r.eliminatedOrder||[]);
+    const simElim=r.eliminatedOrder||[];
+    eliminatedPlayers=new Set(simElim);
     // 保留真实落子步骤，追加模拟步骤（带每步落子 mv，供回放使用）
     // rating 由引擎逐步骤同步补算（结算评分曲线要画满整局），必须原样带过来
-    const simHist=(r.history||[]).map(function(h){return {turn:h.turn,snapshot:h.snapshot,mv:h.mv?{x:h.mv[0],y:h.mv[1],player:h.mv[2],seed:h.mv[3]||0}:null,rating:Array.isArray(h.rating)?h.rating:null}});
+    const simHist=(r.history||[]).map(function(h){
+      const rec={turn:h.turn,snapshot:h.snapshot,mv:h.mv?{x:h.mv[0],y:h.mv[1],player:h.mv[2],seed:h.mv[3]||0}:null,rating:Array.isArray(h.rating)?h.rating:null};
+      if(h.finalClear!==undefined&&h.finalClear!==null)rec.finalClear=h.finalClear;
+      return rec;
+    });
     const baseTurn=gameHistory.length;
     gameHistory=[...gameHistory,...simHist.map(function(h){return {...h,turn:baseTurn+h.turn}})];
-    chainStats=r.chainStats||{};
-    maxChainOverall=r.maxChain||{player:null,length:0};
-    eliminationRounds=[r.eliminatedOrder||[]];
-    eliminationInfo={};
-    for(const kb of (r.killedBy||[])){
-      if(!eliminationInfo[kb[0]])eliminationInfo[kb[0]]=kb[1];
+    historyRecordTotal+=simHist.length;
+    // 保留真实段落已有的连爆/淘汰信息，再合并模拟段；否则结算/图表只统计后半局。
+    const mergedChain=prevChainStats;
+    for(const [pid,st] of Object.entries(r.chainStats||{})){
+      const cur=mergedChain[pid]||{triggered:0,maxChain:0};
+      cur.triggered=(cur.triggered||0)+(st.triggered||0);
+      cur.maxChain=Math.max(cur.maxChain||0,st.maxChain||0);
+      mergedChain[pid]=cur;
     }
+    chainStats=mergedChain;
+    const simMax=r.maxChain||{player:null,length:0};
+    maxChainOverall=simMax.length>prevMaxChain.length?simMax:prevMaxChain;
+    eliminationRounds=prevRounds;
+    const newElims=simElim.filter(function(p){return !prevEliminated.has(p)});
+    if(newElims.length)eliminationRounds.push(newElims);
+    eliminationInfo={...prevElimInfo};
+    for(const kb of (r.killedBy||[])){
+      if(eliminationInfo[kb[0]]===undefined||eliminationInfo[kb[0]]===null)eliminationInfo[kb[0]]=kb[1];
+    }
+    // 真实段落最后几步的评分可能还在异步队列里；不等它跑完就 flush，
+    // 图表会缺掉真实段落末尾的点，看起来和回放/终局结果对不上。
+    await waitForRatingIdle();
     gameOver=true;
     isPaused=false;
     aiThinking=false;
@@ -4921,6 +5129,8 @@ async function fastFinish(){
     showFastFinishOverlay(false);
     showMsg('终局计算失败：'+e,'error');
     updateFastFinishBtn();
+    // 刚才被作废的 AI 回合要接回来，否则失败后轮到 AI 会卡住
+    if(!gameOver&&aiPlayers.has(curPlayer))setTimeout(()=>triggerAI(),400);
   }
 }
 
@@ -4944,7 +5154,7 @@ function stopAiWaitHint(){
 }
 
 async function triggerAI(){
-  if(gameOver||aiThinking||isPaused||animating)return;
+  if(gameOver||aiThinking||isPaused||animating||fastFinishing)return;
   if(!aiPlayers.has(curPlayer))return;
   // 联机：AI 只在房主那一台设备上算，落子再广播给其他人。
   // 客户端要是也跑一遍，会各自算出不同的着法，棋盘立刻分叉。
@@ -4959,10 +5169,13 @@ async function triggerAI(){
     }
     return;
   }
+  const turnToken=++_aiTurnToken;
   saveUndoState();
   aiThinking=true;
   startAiWaitHint();
+  updateFastFinishBtn();
   await sleep(50);
+  if(turnToken!==_aiTurnToken)return;
   let move;
   // 获取当前 AI 的配置（eve 模式用 per-AI config，其他模式用全局配置）
   let alg = aiConfigs[curPlayer] ? aiConfigs[curPlayer].algorithm : aiAlgorithm;
@@ -4992,10 +5205,12 @@ async function triggerAI(){
   if(alg==='pvs')args.algorithm=alg;
   try {
     const result = await tauriInvoke(cmd, args);
+    if(turnToken!==_aiTurnToken)return;
     if (result && result.length === 2) {
       move = [result[0], result[1]];
     }
   } catch(e) {
+    if(turnToken!==_aiTurnToken)return;
     logWarn('AI move failed:', e);
   }
   // 缓存 AI 走法到 undo 栈顶，悔棋时直接重放无需重算
@@ -5022,7 +5237,9 @@ async function triggerAI(){
   if(el)el.style.background='rgba(255,255,255,.15)';
   await new Promise(r=>setTimeout(r,350));
   if(el)el.style.background='';
+  if(turnToken!==_aiTurnToken)return;
   aiThinking=false;
+  updateFastFinishBtn();
   let c=board[x][y];
   if(c.owner!==null&&c.owner!==curPlayer){return}
   // AI 落子也显示波纹
@@ -5042,13 +5259,13 @@ async function triggerAI(){
       movesPlayed:movesPlayedNow(),
       seed:rndSeed
     });
-    elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
+    elim=await processClick(board,size,x,y,curPlayer,'explode',playerColor(curPlayer),result);
     board=result.board;
     killedBy=result.killedBy;
     elim=result.eliminated||[];
     engWinner=winnerFromEngine(result);
   }catch(e){
-    elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer]);
+    elim=await processClick(board,size,x,y,curPlayer,'explode',playerColor(curPlayer));
   }
   handleEliminations(elim, killedBy, curPlayer);
   recordHistory({x:x,y:y,player:curPlayer,seed:rndSeed});
@@ -5185,12 +5402,12 @@ async function showPauseOverlay(){
   // 暂停时用当前累计值（时钟已在此刻停表）
   appendDurationLine(statsGrid, clockNowMs());
   statsGrid.appendChild(rankTitle);
-  renderRankingList(statsGrid, board, maxPlayers, eliminatedPlayers, _colorNames||COLOR_NAMES, aiConfigs, null, chainStats, fullHistory, null, null, curPlayer, null, eliminationRounds, null);
+  renderRankingList(statsGrid, board, maxPlayers, eliminatedPlayers, _colorNames||COLOR_NAMES, aiConfigs, null, chainStats, fullHistory, null, null, curPlayer, null, eliminationRounds, null, _playerColors);
   // 图表区域
   let chartArea=document.getElementById('pauseCharts');
   chartArea.innerHTML='';
   renderGameCharts(chartArea,fullHistory,{
-    colorNames:_colorNames||COLOR_NAMES,colors:COLORS,eliminated:eliminatedPlayers,
+    colorNames:_colorNames||COLOR_NAMES,colors:normalizePlayerColors(_playerColors,maxPlayers),eliminated:eliminatedPlayers,
     _noBack:true,_noGrid:true
   });
   // 图表额外放进 chartArea（因为 pauseOverlay 布局分 stats 和 charts 两个容器）
@@ -5298,13 +5515,13 @@ async function replayAiMove(move){
       movesPlayed:movesPlayedNow(),
       seed:rndSeed
     });
-    elim=await processClick(board,size,x,y,curPlayer,null,COLORS[curPlayer],result);
+    elim=await processClick(board,size,x,y,curPlayer,null,playerColor(curPlayer),result);
     board=result.board;
     killedBy=result.killedBy;
     elim=result.eliminated||[];
     engWinner=winnerFromEngine(result);
   }catch(e){
-    elim=await processClick(board,size,x,y,curPlayer,null,COLORS[curPlayer]);
+    elim=await processClick(board,size,x,y,curPlayer,null,playerColor(curPlayer));
   }
   handleEliminations(elim, killedBy, curPlayer);
   recordHistory({x:x,y:y,player:curPlayer,seed:rndSeed});
@@ -5449,13 +5666,13 @@ async function localClick(x,y,seedOverride){
         movesPlayed:movesPlayedNow(),
         seed:rndSeed
       });
-      elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
+      elim=await processClick(board,size,x,y,curPlayer,'explode',playerColor(curPlayer),result);
       board=result.board;
       killedBy=result.killedBy;
       elim=result.eliminated||[];
       engWinner=winnerFromEngine(result);
     }catch(e){
-      elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer]);
+      elim=await processClick(board,size,x,y,curPlayer,'explode',playerColor(curPlayer));
     }
     handleEliminations(elim, killedBy, curPlayer);
     recordHistory({x:x,y:y,player:curPlayer,seed:rndSeed});
@@ -5511,13 +5728,13 @@ async function localClick(x,y,seedOverride){
       movesPlayed:movesPlayedNow(),
       seed:rndSeed
     });
-    elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer],result);
+    elim=await processClick(board,size,x,y,curPlayer,'explode',playerColor(curPlayer),result);
     board=result.board;
     killedBy=result.killedBy;
     elim=result.eliminated||[];
     engWinner=winnerFromEngine(result);
   }catch(e){
-    elim=await processClick(board,size,x,y,curPlayer,'explode',COLORS[curPlayer]);
+    elim=await processClick(board,size,x,y,curPlayer,'explode',playerColor(curPlayer));
   }
   handleEliminations(elim, killedBy, curPlayer);
   recordHistory({x:x,y:y,player:curPlayer,seed:rndSeed});
@@ -5659,7 +5876,7 @@ function renderCheatPlayerBtns(){
     b.className='cheat-player'+(p===cheatSelPlayer?' selected':'');
     const dot=document.createElement('span');
     dot.className='cheat-player-dot';
-    dot.style.background=COLORS[p]||'#888';
+    dot.style.background=playerColor(p);
     b.appendChild(dot);
     // 名字可能来自局域网对端：只用 textContent 插入
     b.appendChild(document.createTextNode(getPlayerLabel(p)));
@@ -5822,7 +6039,7 @@ function buildEliminationSeq(eliminatedSet, rounds){
   }
   return seq;
 }
-function renderRankingList(container, boardState, playerCnt, eliminatedSet, colorNames, aiCfgMap, winnerP, chainStatsMap, fullHistory, playerDataOverride, playerTypesOverride, currentPlayerIdx, killerMap, elimRounds, bestMoves){
+function renderRankingList(container, boardState, playerCnt, eliminatedSet, colorNames, aiCfgMap, winnerP, chainStatsMap, fullHistory, playerDataOverride, playerTypesOverride, currentPlayerIdx, killerMap, elimRounds, bestMoves, colors){
   // bestMoves 缺省时从 fullHistory 现算：卡片上的「最佳一步」就是本局该玩家评分涨得最多的那一手
   if(bestMoves===undefined||bestMoves===null){
     bestMoves=(Array.isArray(fullHistory)&&fullHistory.some(function(h){return Array.isArray(h&&h.rating)}))?findBestMoves(fullHistory, playerCnt):null;
@@ -5892,10 +6109,10 @@ function renderRankingList(container, boardState, playerCnt, eliminatedSet, colo
     if(d.isWinner)item.classList.add('winner');
     if(d.eliminated)item.classList.add('eliminated');
     if(currentPlayerIdx!==undefined&currentPlayerIdx!==null&&d.index===currentPlayerIdx&&!d.isWinner)item.classList.add('current-turn');
-    item.style.setProperty('--rank-left-c',COLORS[d.index]||'#888');
+    item.style.setProperty('--rank-left-c',playerColor(d.index,colors));
     var barPct=maxPieces>0?Math.round(d.pieces/maxPieces*100):0;
     item.style.setProperty('--rank-bar-w',barPct+'%');
-    item.style.setProperty('--rank-bar-c',COLORS[d.index]||'#888');
+    item.style.setProperty('--rank-bar-c',playerColor(d.index,colors));
     var rankEl=document.createElement('span');rankEl.className='rank-pos';
     if(d.isWinner){rankEl.textContent='🏆';rankEl.classList.add('trophy')}
     else if(d.eliminated){rankEl.textContent='#'+(i+1);}
@@ -5905,7 +6122,7 @@ function renderRankingList(container, boardState, playerCnt, eliminatedSet, colo
     else rankEl.textContent='#'+(i+1);
     item.appendChild(rankEl);
     var nameLine=document.createElement('div');nameLine.className='rank-name-line';
-    var dot=document.createElement('span');dot.className='rank-dot';dot.style.background=COLORS[d.index]||'#888';
+    var dot=document.createElement('span');dot.className='rank-dot';dot.style.background=playerColor(d.index,colors);
     var nameEl=document.createElement('span');nameEl.className='rank-name';nameEl.textContent=d.name;
     nameLine.appendChild(dot);nameLine.appendChild(nameEl);
     item.appendChild(nameLine);
@@ -5961,7 +6178,7 @@ function renderRankingList(container, boardState, playerCnt, eliminatedSet, colo
     var bm=bestMoves&&bestMoves[d.index];
     if(bm){
       var bestLine=document.createElement('div');bestLine.className='rank-best-line';
-      bestLine.style.borderLeftColor=COLORS[d.index]||'#888';
+      bestLine.style.borderLeftColor=playerColor(d.index,colors);
       var bmv=normalizeMv(bm.mv);
       var bWhere=bmv?(' · 落子 ('+(bmv.x+1)+', '+(bmv.y+1)+')'):'';
       bestLine.textContent='🌟 最佳一步 · 第 '+bm.turn+' 步'+bWhere+' · +'+bm.delta;
@@ -5972,7 +6189,7 @@ function renderRankingList(container, boardState, playerCnt, eliminatedSet, colo
     item.appendChild(tipLine);
     item.onclick=function(idx,pid){return function(e){
       e.stopPropagation();
-      showPlayerRankModal(pid, colorNames, playerCnt, eliminatedSet, aiCfgMap, winnerP, chainStatsMap, fullHistory, playerTypesOverride, killerMap);
+      showPlayerRankModal(pid, colorNames, playerCnt, eliminatedSet, aiCfgMap, winnerP, chainStatsMap, fullHistory, playerTypesOverride, killerMap, colors);
     }}(i,d.index);
     table.appendChild(item);
   }
@@ -5980,11 +6197,11 @@ function renderRankingList(container, boardState, playerCnt, eliminatedSet, colo
 }
 
 // 玩家详情弹窗
-function showPlayerRankModal(pid, colorNames, playerCnt, eliminatedSet, aiCfgMap, winnerP, chainStatsMap, fullHistory, playerTypesOverride, killerMap){
+function showPlayerRankModal(pid, colorNames, playerCnt, eliminatedSet, aiCfgMap, winnerP, chainStatsMap, fullHistory, playerTypesOverride, killerMap, colors){
   var pName=(colorNames&&colorNames[pid])||getPlayerLabel(pid);
   var isElim=eliminatedSet&&eliminatedSet.has(pid);
   var isWinner=pid===winnerP;
-  var pColor=COLORS[pid]||'#888';
+  var pColor=playerColor(pid,colors);
   // 获取玩家类型
   var typeRaw,typeLabel,typeCss,detailStr='';
   if(playerTypesOverride&&playerTypesOverride[pid]){
@@ -6420,6 +6637,7 @@ function replayGame(){
   if(capMode==='random')capMode=resolveRandomCap();
   if(borderMode==='random')borderMode=resolveRandomBorder();
   _colorNames=c.colorNames||null;
+  const replayColors=Array.isArray(c.colors)?c.colors:null;
   // 恢复棋盘形状（随机/自定义棋盘靠它，否则「再来一局」会变回普通矩形）
   boardCells=c.cells||null;
   if(c.mode==='ai'){
@@ -6429,6 +6647,7 @@ function replayGame(){
     undoStack=[];
     size=c.size;cols=c.cols||c.size;
     maxPlayers=c.aiCount+1;
+    _playerColors=normalizePlayerColors(replayColors,maxPlayers);
     aiAlgorithm=c.aiAlgorithm||'strategy';
     selectedPlayerColor=c.humanIdx;
     board=mkBoard(size,cols,boardCells);curPlayer=0;gameOver=false;isPaused=false;firstMovePos=null;
@@ -6458,6 +6677,7 @@ function replayGame(){
     undoStack=[];
     size=c.size;cols=c.cols||c.size;
     maxPlayers=c.maxPlayers;
+    _playerColors=normalizePlayerColors(replayColors,maxPlayers);
     board=mkBoard(size,cols,boardCells);curPlayer=0;gameOver=false;isPaused=false;firstMovePos=null;
     document.getElementById('pauseBtn').textContent='暂停';
     gameMode='local';
@@ -6481,6 +6701,7 @@ function replayGame(){
     undoStack=[];
     size=c.size;cols=c.cols||c.size;
     maxPlayers=c.maxPlayers||c.aiCount;
+    _playerColors=normalizePlayerColors(replayColors,maxPlayers);
     board=mkBoard(size,cols,boardCells);curPlayer=0;gameOver=false;isPaused=false;firstMovePos=null;
     document.getElementById('pauseBtn').textContent='暂停';
     gameMode='eve';
@@ -6507,6 +6728,29 @@ function replayGame(){
   }
 }
 
+/// 长局溢出后 saved_game.json 只带内存中的最近一段，更早的回合在 round_data.json。
+/// 继续游戏前把两段拼回去，否则恢复后的图表/回放会丢掉前半局。
+async function mergeRoundHistoryIntoState(saved){
+  if(!saved||!saved.savedHistory||!saved.maxPlayers)return;
+  const mem=expandHistory(saved.savedHistory,saved.maxPlayers)||[];
+  const want=Math.max(saved.historyRecordTotal||0, mem.length);
+  if(want<=mem.length)return;
+  let disk=[];
+  try{disk=await tauriInvoke('load_round_history')}catch(e){}
+  if(!Array.isArray(disk)||!disk.length){
+    saved.historyRecordTotal=mem.length;
+    return;
+  }
+  const need=want-mem.length;
+  const prefix=disk.slice(0,Math.min(need,disk.length)).map(function(h,i){
+    const m=Array.isArray(h.mv)?{x:h.mv[0],y:h.mv[1],player:h.mv[2],seed:h.mv[3]||0}:h.mv;
+    return {...h,turn:i,mv:m||null};
+  });
+  const full=[...prefix,...mem].map(function(h,i){return {...h,turn:i}});
+  saved.savedHistory=compactHistory(full,saved.maxPlayers);
+  saved.historyRecordTotal=full.length;
+}
+
 // ─── 继续未完成的游戏 ───
 async function continueGame(){
   let saved = await loadSavedGameState();
@@ -6520,6 +6764,7 @@ async function continueGame(){
     showMsg('未找到可继续的游戏记录','');
     return;
   }
+  await mergeRoundHistoryIntoState(saved);
   // 消耗旧记录（清除 localStorage + 后端，标记历史记录为已用）
   let recordIdToDelete = null;
   try {
@@ -6539,6 +6784,7 @@ async function continueGame(){
 async function showSettlement(winner,colorNames,history){
   clearAiHint();
   updateCheatBtn();   // 对局结束后把顶栏的作弊按钮收起来
+  updateFastFinishBtn();   // 对局结束后把「一键终局」收起来
     // 清理动态 settlement overlay（如果有残留）
   document.querySelectorAll('.settlement').forEach(e=>{if(e.id!=='pauseOverlay')e.remove()});
   clearSavedGameState();
@@ -6547,6 +6793,7 @@ async function showSettlement(winner,colorNames,history){
   // 一键终局曾经因为保存挂在渲染之后而整条记录没写进历史列表。
   // 失败提示由 saveGameHistory 内部统一弹出，这里不重复
   await saveGameHistory(winner, undefined, undefined, undefined, fullHistory);
+  const settleColors=normalizePlayerColors(_playerColors,maxPlayers);
   // 设置外框标题（放在玻璃框上方，作为页面固定标题）
   const titleEl = document.getElementById('chkOuterTitle');
   if(winner!==null&&winner!==undefined){
@@ -6554,7 +6801,7 @@ async function showSettlement(winner,colorNames,history){
     titleEl.textContent = '';
     const dot = document.createElement('span');
     dot.className = 'winner-color';
-    dot.style.background = COLORS[winner] || '#888';
+    dot.style.background = playerColor(winner,settleColors);
     titleEl.appendChild(dot);
     titleEl.appendChild(document.createTextNode(' ' + (colorNames?.[winner]||getPlayerLabel(winner)) + ' 获胜'));
   }else{
@@ -6572,9 +6819,9 @@ async function showSettlement(winner,colorNames,history){
   // 结算那一刻冻结本局用时，之后再进结算页数字也不会继续涨
   appendDurationLine(inner, freezeGameClock());
   inner.appendChild(rankTitle);
-  renderRankingList(inner, board, maxPlayers, eliminatedPlayers, colorNames||_colorNames||COLOR_NAMES, aiConfigs, winner, chainStats, fullHistory, null, null, null, null, eliminationRounds, null);
+  renderRankingList(inner, board, maxPlayers, eliminatedPlayers, colorNames||_colorNames||COLOR_NAMES, aiConfigs, winner, chainStats, fullHistory, null, null, null, null, eliminationRounds, null, settleColors);
   renderGameCharts(inner, fullHistory, {
-    winner, colorNames, colors: COLORS, eliminated: eliminatedPlayers,
+    winner, colorNames, colors: settleColors, eliminated: eliminatedPlayers,
     chainStats, maxChain: maxChainOverall, showTitle: false, _noBack: true, _noGrid: true,
     // 联机局不给「再来一局」：房间状态在别人手里，重开要走房间流程
     onReplay: gameMode === 'lan' ? null : () => { Router.navigate(_originPage || 'welcome'); }
@@ -6597,6 +6844,7 @@ async function showSettlement(winner,colorNames,history){
         winCondition: winCondition || 'last',
         gameCount: gameCount || 0,
         colorNames: _colorNames || colorNames || COLOR_NAMES,
+        colors: settleColors,
         history: fullHistory,
       });
     };
@@ -6614,13 +6862,14 @@ async function showSettlement(winner,colorNames,history){
 
 function showHistoryDetail(r){
   const prevPage = 'history';
+  const recColors=colorsOfRecord(r,r.playerCount||maxPlayers);
   // 设置外框标题
   const titleEl = document.getElementById('chkOuterTitle');
   if(r.winner!==null&&r.winner!==undefined){
     // 使用 DOM 方法避免 XSS：用户数据只通过 textContent 插入
     titleEl.innerHTML = '<span class="winner-color"></span> 获胜';
     const wSpan = titleEl.querySelector('.winner-color');
-    if(wSpan) wSpan.style.background = COLORS[r.winner]||'#888';
+    if(wSpan) wSpan.style.background = playerColor(r.winner,recColors);
     const wName = document.createTextNode(r.colorNames?.[r.winner]||'玩家 '+(r.winner+1));
     titleEl.insertBefore(wName, titleEl.lastChild);
   }else{
@@ -6661,9 +6910,9 @@ function showHistoryDetail(r){
   }
   // 回放必须用记录自己的淘汰顺序；传 null 而不是省略，
   // 否则会读到当前对局残留的全局 eliminationRounds（串味）
-  renderRankingList(inner, [], histPlayerCnt, histEliminated, r.colorNames, null, r.winner, r.chainStats, historyData, finalSnap, r.playerTypes, null, r.killedBy, r.eliminatedOrder||null, null);
+  renderRankingList(inner, [], histPlayerCnt, histEliminated, r.colorNames, null, r.winner, r.chainStats, historyData, finalSnap, r.playerTypes, null, r.killedBy, r.eliminatedOrder||null, null, recColors);
   renderGameCharts(inner, historyData, {
-    winner: r.winner, colorNames: r.colorNames, colors: COLORS,
+    winner: r.winner, colorNames: r.colorNames, colors: recColors,
     chainStats: r.chainStats, maxChain: r.maxChain,
     showTitle: false, _noBack: true, _noGrid: true,
   });
@@ -6682,6 +6931,7 @@ function showHistoryDetail(r){
         capMode: r.capMode || '4',
         gameCount: r.gameCount || 0,
         colorNames: r.colorNames,
+        colors: recColors,
         history: historyData,
       });
     };
@@ -6874,8 +7124,9 @@ function exitGame(){
   // 刷盘残留历史再退出，清理磁盘回合数据
   if(gameHistory.length>0){flushAndGetFullHistory();tauriInvoke('clear_round_history').catch(e=>logWarn('Clear round history on exit failed:', e))}
   gameMode=null;gameOver=false;isPaused=false;firstMovePos=null;curPlayer=0;aiThinking=false;fastFinishing=false;
+  _aiTurnToken++;
   aiPlayers=new Set();eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};
-  maxChainOverall={player:null,length:0};_liveRating=null;turnCount=0;gameCount=0;undoStack=[];
+  maxChainOverall={player:null,length:0};_liveRating=null;turnCount=0;historyRecordTotal=0;undoStack=[];
     clearAiHint();
   cells=[];board=[];
   try{document.getElementById('board').innerHTML='';}catch(e){}
@@ -7484,6 +7735,64 @@ function showMsg(t,c){
 let playerConfigs=[];
 let editingPlayerIdx=-1;
 // 使用已有的 COLOR_NAMES 常量
+let _editingPlayerColor=COLORS[0];
+
+function renderPlayerColorPresets(selected){
+  const box=document.getElementById('playerColorPresets');
+  if(!box)return;
+  box.innerHTML='';
+  COLORS.forEach(function(color,idx){
+    const b=document.createElement('button');
+    b.type='button';
+    b.className='color-swatch'+(color===selected?' selected':'');
+    b.style.background=color;
+    b.title=COLOR_NAMES[idx]||color;
+    b.setAttribute('aria-label','预设颜色 '+(COLOR_NAMES[idx]||color));
+    b.setAttribute('aria-pressed',color===selected?'true':'false');
+    b.onclick=function(){setEditingPlayerColor(color,'preset')};
+    box.appendChild(b);
+  });
+}
+function setEditingPlayerColor(value,source){
+  const c=normalizeHexColor(value);
+  if(!c)return;
+  _editingPlayerColor=c;
+  const picker=document.getElementById('playerColorPicker');
+  const hex=document.getElementById('playerColorHex');
+  if(picker&&source!=='picker')picker.value=c;
+  if(hex&&source!=='hex'){hex.value=c;hex.classList.remove('player-color-invalid')}
+  renderPlayerColorPresets(c);
+}
+function initPlayerColorControls(idx,color){
+  _editingPlayerColor=normalizeHexColor(color)||COLORS[idx%COLORS.length];
+  const picker=document.getElementById('playerColorPicker');
+  const hex=document.getElementById('playerColorHex');
+  if(picker)picker.value=_editingPlayerColor;
+  if(hex){hex.value=_editingPlayerColor;hex.classList.remove('player-color-invalid')}
+  renderPlayerColorPresets(_editingPlayerColor);
+  if(picker)picker.oninput=function(){setEditingPlayerColor(this.value,'picker')};
+  if(hex){
+    hex.oninput=function(){
+      const c=normalizeHexColor(this.value);
+      this.classList.toggle('player-color-invalid',!c);
+      if(c)setEditingPlayerColor(c,'hex');
+    };
+  }
+}
+function readPlayerColorFromModal(){
+  const hex=document.getElementById('playerColorHex');
+  const raw=hex?hex.value.trim():'';
+  if(raw){
+    const c=normalizeHexColor(raw);
+    if(!c){
+      if(hex){hex.classList.add('player-color-invalid');hex.focus();}
+      showMsg('颜色格式无效，请输入 #RRGGBB','error');
+      return null;
+    }
+    return c;
+  }
+  return normalizeHexColor(_editingPlayerColor);
+}
 
 function openPlayerModal(idx){
   editingPlayerIdx=idx;
@@ -7494,6 +7803,7 @@ function openPlayerModal(idx){
   const nameRow=document.getElementById('playerNameInput').closest('.form-row');
   if(nameRow)nameRow.style.display='block';
   document.getElementById('playerNameInput').value=cfg.name||'';
+  initPlayerColorControls(idx,cfg.color);
   document.getElementById('depthValue').textContent=String(cfg.depth);
   document.getElementById('randomScaleSlider').value=String(cfg.randomScale);
   document.getElementById('randomValueLabel').textContent=cfg.randomScale+'%';
@@ -7542,6 +7852,7 @@ function openInGamePlayerConfig(idx){
   var curRandom=cfg.randomScale??10;
   var nameInput=document.getElementById('playerNameInput');
   if(nameInput)nameInput.value=pName;
+  initPlayerColorControls(idx,playerColor(idx));
   document.getElementById('depthValue').textContent=String(curDepth);
   document.getElementById('randomScaleSlider').value=String(curRandom);
   document.getElementById('randomValueLabel').textContent=curRandom+'%';
@@ -7562,6 +7873,8 @@ function saveInGamePlayerConfig(){
   var newDepth=parseInt(document.getElementById('depthValue').textContent)||2;
   var newRandom=parseInt(document.getElementById('randomScaleSlider').value)??10;
   var newEvalKind=readEvalToggle(document.getElementById('playerEvalToggle'),evalKindOf(aiConfigs[idx]));
+  var newColor=readPlayerColorFromModal();
+  if(!newColor)return;
   if(newType==='human'){
     if(aiPlayers.has(idx)){
       aiPlayers.delete(idx);
@@ -7575,7 +7888,12 @@ function saveInGamePlayerConfig(){
   }
   _inGameSettingsMode=false;
   closeModal('playerConfigModal');
+  if(!_playerColors)_playerColors=normalizePlayerColors(null,maxPlayers);
+  _playerColors[idx]=newColor;
+  if(_lastGameConfig&&Array.isArray(_lastGameConfig.colors))_lastGameConfig.colors[idx]=newColor;
+  renderBoard(true);
   renderPlayerBar();
+  setBg(curPlayer);
   if(!gameOver&&idx===curPlayer&&aiPlayers.has(idx)&&hasPieces(idx,board)){
     setTimeout(function(){triggerAI()},300);
   }
@@ -7587,7 +7905,10 @@ function savePlayerConfig(){
     return;
   }
   const cfg=playerConfigs[editingPlayerIdx];
+  const newColor=readPlayerColorFromModal();
+  if(!newColor)return;
   cfg.name=document.getElementById('playerNameInput').value.trim();
+  cfg.color=newColor;
   var selBtn=document.querySelector('#playerTypeBtns .am-btn.selected');
   cfg.type=selBtn?selBtn.dataset.value:'human';
   cfg.depth=parseInt(document.getElementById('depthValue').textContent)||2;
@@ -7603,7 +7924,7 @@ function generatePlayerConfigs(){
   const realCnt=Math.min(cnt,maxP);
   while(playerConfigs.length<realCnt){
     const i=playerConfigs.length;
-    playerConfigs.push({name:'',type:i===0?'human':'strategy',depth:2,randomScale:10,evalKind:'ml',useMlEval:true});
+    playerConfigs.push({name:'',color:COLORS[i%COLORS.length],type:i===0?'human':'strategy',depth:2,randomScale:10,evalKind:'ml',useMlEval:true});
   }
   if(playerConfigs.length>realCnt)playerConfigs.length=realCnt;
   const container=document.getElementById('playerConfigList');
@@ -7611,7 +7932,7 @@ function generatePlayerConfigs(){
   for(let i=0;i<realCnt;i++){
     const cfg=playerConfigs[i];
     const div=document.createElement('div');div.className='player-config-item';
-    const dot=document.createElement('span');dot.className='color-dot';dot.style.background=COLORS[i%COLORS.length];
+    const dot=document.createElement('span');dot.className='color-dot';dot.style.background=normalizeHexColor(cfg.color)||COLORS[i%COLORS.length];
     const info=document.createElement('div');info.className='player-info';
     const nameText=cfg.name||('玩家 '+(i+1));
     const typeLabels={human:'人类',strategy:'AI·策略',alphabeta:'AI·A-B',pvs:'AI·PVS'};
@@ -7902,6 +8223,7 @@ function startUnifiedGame(){
   appSettings.lastSetup={sz:sz,cnt:cnt};
   saveSettings();
   generatePlayerConfigs();
+  gameCount=(gameCount||0)+1;   // 文档里的开局随机衰减按局数走
   let aiCount=0;
   for(let i=0;i<cnt;i++){
     if(playerConfigs[i].type!=='human')aiCount++;
@@ -7945,13 +8267,14 @@ function startLocalFromSetup(sz,cnt){
     colorNames[i]=cfg.name||('玩家'+(i+1));
   }
   _colorNames=colorNames;
+  _playerColors=normalizePlayerColors(playerConfigs.slice(0,cnt).map(function(cfg,i){return normalizeHexColor(cfg.color)||COLORS[i%COLORS.length]}),cnt);
   resetGameClock();   // 新局：本局用时归零
   recordHistory();
   renderBoard(true);
   show('game');
   document.body.style.background='';
   renderPlayerBar();
-  _lastGameConfig={mode:'local',size,cols,maxPlayers,colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
+  _lastGameConfig={mode:'local',size,cols,maxPlayers,colorNames,colors:_playerColors.slice(),cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
 }
 function startAIFromSetup(sz,cnt){
   const bdCells=boardCells;   // 本局棋盘形状（随机/自定义时非 null），存进 _lastGameConfig 供「再来一局」
@@ -7995,6 +8318,7 @@ function startAIFromSetup(sz,cnt){
   }
   if(humanIdx<0)humanIdx=0;
   _colorNames=colorNames;
+  _playerColors=normalizePlayerColors(playerConfigs.slice(0,cnt).map(function(cfg,i){return normalizeHexColor(cfg.color)||COLORS[i%COLORS.length]}),cnt);
   selectedPlayerColor=humanIdx;
   resetGameClock();   // 新局：本局用时归零
   recordHistory();
@@ -8004,7 +8328,7 @@ function startAIFromSetup(sz,cnt){
   renderPlayerBar();
   updateFastFinishBtn();
   if(aiPlayers.has(0))setTimeout(()=>triggerAI(),400);
-  _lastGameConfig={mode:'ai',size,cols,aiCount:cnt-1,humanIdx,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
+  _lastGameConfig={mode:'ai',size,cols,aiCount:cnt-1,humanIdx,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,colors:_playerColors.slice(),cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
 }
 function startEveFromSetup(sz,cnt){
   const bdCells=boardCells;   // 本局棋盘形状（随机/自定义时非 null），存进 _lastGameConfig 供「再来一局」
@@ -8043,6 +8367,7 @@ function startEveFromSetup(sz,cnt){
     aiConfigs[i]={algorithm:cfg.type,depth:cfg.depth,randomScale:cfg.randomScale??10,evalKind:evalKindOf(cfg),useMlEval:evalKindOf(cfg)==='ml'};
   }
   _colorNames=colorNames;
+  _playerColors=normalizePlayerColors(playerConfigs.slice(0,cnt).map(function(cfg,i){return normalizeHexColor(cfg.color)||COLORS[i%COLORS.length]}),cnt);
   resetGameClock();   // 新局：本局用时归零
   recordHistory();
   renderBoard(true);
@@ -8051,7 +8376,7 @@ function startEveFromSetup(sz,cnt){
   renderPlayerBar();
   updateFastFinishBtn();
   if(aiPlayers.has(0))setTimeout(()=>triggerAI(),400);
-  _lastGameConfig={mode:'eve',size,cols,maxPlayers:cnt,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
+  _lastGameConfig={mode:'eve',size,cols,maxPlayers:cnt,aiConfigs:JSON.parse(JSON.stringify(aiConfigs)),colorNames,colors:_playerColors.slice(),cells:bdCells,borderMode:userBorderMode,capMode:userCapMode,capStyle:capStyle,winCondition:winCondition,rankMetric:playerBarMetric,cheat:cheatEnabled};
 }
 window.addEventListener('popstate',()=>{
   const cur = Router._current;
@@ -8154,6 +8479,14 @@ window.addEventListener('popstate',()=>{
 // 回放状态（覆盖层模式，不占用路由）
 let _rp=null;
 
+/// 兜底终局（步数上限 / 全员无子可落）会清掉非赢家棋子，回放必须执行同一操作。
+function applyFinalClearToBoard(b,winner){
+  if(!b||winner===undefined||winner===null)return;
+  for(const row of b)for(const c of row){
+    if(c.owner!==null&&c.owner!==winner){c.owner=null;c.count=0}
+  }
+}
+
 /** history 中是否存在可回放的落子数据（mv） */
 function hasReplayMoves(history){
   if(!Array.isArray(history)||history.length<2)return false;
@@ -8187,6 +8520,7 @@ function openReplay(cfg){
     capMode:normalizeCapMode(cfg.capMode||'4'),
     gameCount:cfg.gameCount||0,
     colorNames:cfg.colorNames||null,
+    colors:normalizePlayerColors(cfg.colors,maxPlayers),
     history,
     total:history.length-1,        // 落子步数（第 0 条为初始状态）
     step:0,
@@ -8195,6 +8529,8 @@ function openReplay(cfg){
     curPlayer:0,
     playing:false,
     dragging:false,
+    seeking:false,
+    seekTarget:null,
     token:0,
     speed:1,
     ck:new Map(),                  // checkpoint: step -> board 克隆（每 100 步）
@@ -8223,11 +8559,16 @@ function openReplay(cfg){
   // 注意：拖动中不能调用 rpUpdateUI()——它会按 _rp.step 把 slider.value 拉回当前步，覆盖拖动目标
   slider.oninput=function(){
     if(!_rp)return;
-    if(_rp.playing){
+    // 拖动/键盘调整期间，任何旧 seek 都必须作废；否则长记录里旧 seek 算完会把
+    // 滑块拉回它自己的目标，手指下的滑块就突然“跳”走了。
+    if(_rp.playing||_rp.seeking){
+      const wasPlaying=_rp.playing;
       _rp.playing=false;
       rpCancel();
-      const playBtn=document.getElementById('rpPlayBtn');
-      if(playBtn){playBtn.textContent='▶';playBtn.classList.remove('playing');}
+      if(wasPlaying){
+        const playBtn=document.getElementById('rpPlayBtn');
+        if(playBtn){playBtn.textContent='▶';playBtn.classList.remove('playing');}
+      }
     }
     const label=document.getElementById('rpStepLabel');
     if(label)label.textContent=this.value+' / '+_rp.total;
@@ -8240,10 +8581,14 @@ function openReplay(cfg){
     const s=document.getElementById('rpSlider');
     if(s)rpSeek(s.value);
   };
-  slider.onpointerdown=function(){if(_rp)_rp.dragging=true;};
-  slider.ontouchstart=function(){if(_rp)_rp.dragging=true;};
+  // 一按下就停止播放并作废正在进行的 seek，不能等到第一个 input 事件：
+  // 长记录 seek 很慢，期间旧 seek 完成时更新 UI 会覆盖拖动位置。
+  slider.onpointerdown=rpBeginScrub;
+  slider.ontouchstart=rpBeginScrub;
   slider.onpointerup=endDrag;
   slider.ontouchend=endDrag;
+  slider.onpointercancel=endDrag;
+  slider.ontouchcancel=endDrag;
   slider.onchange=function(){if(_rp&&_rp.dragging)return;rpSeek(this.value)};
   rpBuildTicks();
   rpRenderPlayers();
@@ -8272,11 +8617,14 @@ function rpRenderBoard(force,popX,popY){
     el.innerHTML='';
     el.className='cell'+(d.blocked?' blocked':'');   // 空洞画成空白格
     if(!d.blocked&&d.owner!==null){
+      const pc=playerColor(d.owner,_rp.colors);
       if(d.owner===_rp.curPlayer){
         const bg=document.createElement('div');bg.className='bg p'+d.owner;
+        bg.style.background=pc;
         el.appendChild(bg);
       }
       const p=document.createElement('div');p.className='piece p'+d.owner;
+      p.style.background=pc;
       el.appendChild(p);
       drawDots(p,d.count);
       if(popX!==undefined&&i===popX&&j===popY)p.classList.add('pop');
@@ -8295,8 +8643,8 @@ function rpRenderPlayers(){
     const t=document.createElement('span');t.className='player-tag';
     if(p===_rp.curPlayer)t.classList.add('active');
     if(cnt[p]===0&&_rp.total>0)t.classList.add('elim');
-    t.style.background=COLORS_LIGHT[p];
-    t.style.color=COLORS[p];
+    t.style.background=playerSoftColor(p,_rp.colors);
+    t.style.color=playerColor(p,_rp.colors);
     const label=(_rp.colorNames&&_rp.colorNames[p])||('玩家 '+(p+1));
     t.textContent=`${label} ${cnt[p]}`;
     el.appendChild(t);
@@ -8340,7 +8688,7 @@ function rpUpdateUI(){
   const label=document.getElementById('rpStepLabel');
   if(label)label.textContent=`${_rp.step} / ${_rp.total}`;
   const slider=document.getElementById('rpSlider');
-  if(slider&&Number(slider.value)!==_rp.step)slider.value=_rp.step;
+  if(slider&&!_rp.dragging&&!_rp.seeking&&Number(slider.value)!==_rp.step)slider.value=_rp.step;
   const playBtn=document.getElementById('rpPlayBtn');
   if(playBtn){
     playBtn.textContent=_rp.playing?'⏸':'▶';
@@ -8374,7 +8722,39 @@ function rpReadSpeed(){
   return s?parseFloat(s.dataset.value)||1:1;
 }
 function rpSleep(ms){return new Promise(r=>setTimeout(r,ms))}
-function rpCancel(){if(_rp)_rp.token++}
+/// 手指按下进度条：锁定为拖动中，并立即作废正在跑的播放/seek。
+function rpBeginScrub(){
+  if(!_rp)return;
+  _rp.dragging=true;
+  if(_rp.playing||_rp.seeking){
+    _rp.playing=false;
+    rpCancel();
+    const playBtn=document.getElementById('rpPlayBtn');
+    if(playBtn){playBtn.textContent='▶';playBtn.classList.remove('playing');}
+  }
+}
+function rpCancel(){
+  if(!_rp)return;
+  _rp.token++;
+  _rp.seeking=false;
+  _rp.seekTarget=null;
+}
+
+/// 收集一段可以批量应用的纯落子（遇到作弊、兜底清盘或空步就停在边界）。
+function rpCollectReplayMoves(hist,startStep,target,limit){
+  const moves=[];
+  let lastPlayer=0;
+  for(let k=startStep+1;k<=target&&moves.length<limit;k++){
+    const rec=hist[k];
+    if(!rec||rec.cheat)break;
+    if(rec.finalClear!==undefined&&rec.finalClear!==null)break;
+    const mv=normalizeMv(rec.mv);
+    if(!mv||mv.x<0||mv.y<0||mv.player<0||mv.x>=_rp.size||mv.y>=_rp.cols||mv.player>=_rp.maxPlayers)break;
+    moves.push([mv.x,mv.y,mv.player,mv.seed||0]);
+    lastPlayer=mv.player;
+  }
+  return {moves,lastPlayer};
+}
 
 /** 从最近 checkpoint（或开头）重建到目标步之前的棋盘，再逐步推进到 target */
 async function rpGoTo(target, animate){
@@ -8402,10 +8782,38 @@ async function rpGoTo(target, animate){
     _rp.step=from;
     if(token!==_rp.token)return;
   }
+  let allowBatch=true;
   while(_rp.step<target){
     if(token!==_rp.token)return;
+    if(!animate&&allowBatch){
+      const batch=rpCollectReplayMoves(hist,_rp.step,target,50);
+      if(batch.moves.length>0){
+        let res=null;
+        try{
+          res=await tauriInvoke('replay_moves',{
+            board:_rp.board,size:_rp.size,maxPlayers:_rp.maxPlayers,
+            borderMode:_rp.borderMode,capMode:_rp.capMode,capStyle:_rp.capStyle,
+            moves:batch.moves
+          });
+        }catch(e){
+          logWarn('Replay batch failed, fall back to single steps:',e);
+          allowBatch=false;
+        }
+        if(token!==_rp.token)return;
+        if(res&&res.board&&res.applied>0){
+          _rp.board=res.board;
+          _rp.step+=res.applied;
+          _rp.curPlayer=batch.moves[res.applied-1][2];
+          if(_rp.step%25===0||_rp.step===target)_rp.ck.set(_rp.step,{board:cloneBoard(_rp.board),curPlayer:_rp.curPlayer});
+          if(res.applied<batch.moves.length)allowBatch=false;
+          continue;
+        }
+        if(res&&res.applied===0)allowBatch=false;
+      }
+    }
     const k=_rp.step+1;
-    const ch=hist[k]&&hist[k].cheat;
+    const rec=hist[k];
+    const ch=rec&&rec.cheat;
     if(ch){
       // 作弊步不是落子：按记录直接改棋盘/回合，回放与当时局面一致
       if(ch.kind==='turn')_rp.curPlayer=ch.player;
@@ -8416,12 +8824,18 @@ async function rpGoTo(target, animate){
         if((ch.kind==='place'||ch.kind==='revive')&&ch.x!==undefined)_rp.curPlayer=ch.player;
       }
       _rp.step=k;
+      if(rec.finalClear!==undefined&&rec.finalClear!==null)applyFinalClearToBoard(_rp.board,rec.finalClear);
       if(k%25===0)_rp.ck.set(k,{board:cloneBoard(_rp.board),curPlayer:_rp.curPlayer});
       if(animate){rpRenderBoard(true);rpRenderPlayers();rpUpdateUI();}
       continue;
     }
-    const rawMv=hist[k]&&hist[k].mv;
-    if(!rawMv){_rp.step=k;if(animate){rpRenderBoard();rpRenderPlayers();rpUpdateUI();}continue;}
+    const rawMv=rec&&rec.mv;
+    if(!rawMv){
+      _rp.step=k;
+      if(rec&&rec.finalClear!==undefined&&rec.finalClear!==null)applyFinalClearToBoard(_rp.board,rec.finalClear);
+      if(animate){rpRenderBoard();rpRenderPlayers();rpUpdateUI();}
+      continue;
+    }
     const mv=Array.isArray(rawMv)?{x:rawMv[0],y:rawMv[1],player:rawMv[2],seed:rawMv[3]||0}:rawMv;
     try{
       const r=await tauriInvoke('process_move',{
@@ -8431,13 +8845,14 @@ async function rpGoTo(target, animate){
         capMode:_rp.capMode,
         capStyle:_rp.capStyle,
         winCondition:_rp.winCondition,
-        movesPlayed:_rp.step,
+        movesPlayed:k,   // 与正常落子一样，传“落完这一手后的手数”
         seed:(mv.seed!==undefined&&mv.seed!==null)?mv.seed:undefined
       });
       if(token!==_rp.token)return;
       _rp.board=r.board;
       _rp.curPlayer=mv.player;
       _rp.step=k;
+      if(rec&&rec.finalClear!==undefined&&rec.finalClear!==null)applyFinalClearToBoard(_rp.board,rec.finalClear);
       if(k%25===0)_rp.ck.set(k,{board:cloneBoard(_rp.board),curPlayer:_rp.curPlayer});
       if(animate){
         // 恒定无落子动画：逐步渲染棋盘，让播放有过程感
@@ -8456,6 +8871,8 @@ async function rpGoTo(target, animate){
       if(delay>0)await rpSleep(delay);
     }
   }
+  // 拖动/新的 seek 已经把这个 token 作废时，不能再用旧结果渲染最后一面棋盘
+  if(!_rp||token!==_rp.token)return;
   // 非动画模式（单步/拖动/跳转）：一次渲染最终状态，避免后退时“先跳回 checkpoint 再快速重放”
   if(!animate){
     rpRenderBoard(true);
@@ -8491,7 +8908,8 @@ async function rpPlayLoop(){
 }
 /** 播放/暂停切换 */
 function rpTogglePlay(){
-  if(!_rp)return;
+  // seek 还在跑时别启动播放：同一 token 下两个 rpGoTo 会同时改棋盘/步数
+  if(!_rp||_rp.seeking)return;
   if(_rp.playing){
     _rp.playing=false;
     rpCancel();
@@ -8515,15 +8933,21 @@ function rpTogglePlay(){
 async function rpSeek(val){
   if(!_rp)return;
   const target=parseInt(val,10)||0;
+  // pointerup 与 change 可能连续触发同一个目标；正在算它时不要重开一遍
+  if(_rp.seeking&&_rp.seekTarget===target)return;
   _rp.playing=false;
   rpCancel();
   const token=_rp.token;
+  _rp.seeking=true;
+  _rp.seekTarget=target;
   // 前进/后退统一走 rpGoTo（内部按需从 checkpoint 重建，非动画模式只渲染最终状态）
   // 必须 await 完成后再更新 UI：rpGoTo 会先把 _rp.step 设为 checkpoint/0 再逐步推进，
   // 若提前调用 rpUpdateUI()，进度条会被拉到中间值（先跳回先前位置再跳向目标）
   await rpGoTo(target,false);
   // 期间又拖了一次或关掉了回放：旧结果不能再写回 UI，否则就是「回闪」
   if(!_rp||_rp.token!==token)return;
+  _rp.seeking=false;
+  _rp.seekTarget=null;
   rpUpdateUI();
 }
 

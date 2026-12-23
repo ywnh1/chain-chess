@@ -109,6 +109,32 @@ function grab(startMarker, endMarker) {
   if (api.getCustomBoards()[0].name.length > 12) errs.push("名字应截到 12 字以内");
 }
 
+/* ═══════ 1.3 玩家颜色：输入校验与默认回退 ═══════ */
+{
+  const colorFns = grab("let _playerColors=null;", "// 棋盘边界模式描述");
+  const api = new Function(
+    "const COLORS=['#E74C3C','#F1C40F','#3498DB'];"
+    + colorFns
+    + "; return {normalizeHexColor,normalizePlayerColors,playerColor,playerSoftColor,colorsOfRecord};"
+  )();
+  if (api.normalizeHexColor("#abc") !== "#AABBCC")
+    errs.push("颜色：#abc 应规范成 #AABBCC");
+  if (api.normalizeHexColor("E74C3C") !== "#E74C3C")
+    errs.push("颜色：不带 # 的 6 位色号应接受");
+  if (api.normalizeHexColor("red") !== null || api.normalizeHexColor("#12345") !== null)
+    errs.push("颜色：非 3/6 位十六进制必须拒绝（会写进 style）");
+  const filled = api.normalizePlayerColors(["#abc", "zzz"], 3);
+  if (filled[0] !== "#AABBCC" || filled[1] !== "#F1C40F" || filled[2] !== "#3498DB")
+    errs.push("颜色：缺省/非法槽位应回退到预设顺序，实际 " + JSON.stringify(filled));
+  if (api.playerColor(1, ["#112233"]) !== "#F1C40F")
+    errs.push("颜色：未提供的玩家槽位应回退到预设");
+  if (api.playerSoftColor(0, ["#123456"]) !== "rgba(18,52,86,.08)")
+    errs.push("颜色：自定义色的浅色底应由色号算出");
+  const recColors = api.colorsOfRecord({ colors: ["#abc"], playerCount: 2 }, 2);
+  if (recColors[0] !== "#AABBCC" || recColors[1] !== "#F1C40F")
+    errs.push("颜色：历史记录缺省颜色时应补齐");
+}
+
 /* ═══════ 1.4 本局用时 ═══════ */
 {
   const src = grab("let _clockAccMs = 0;", "// 格式化时间为 YYYY/MM/DD HH:mm:ss");
@@ -166,6 +192,23 @@ function grab(startMarker, endMarker) {
   const sparse = [{ snapshot: { "0": { pieces: 1, points: 1 } }, rating: null }];
   if (ratingPoints(sparse)[0] !== null)
     errs.push("评分断线：没有评分的步应保持 null");
+}
+
+/* ═══════ 1.6 长记录回放：拖动时必须作废旧 seek ═══════ */
+{
+  const scrubFns = grab("/// 手指按下进度条", "/** 从最近 checkpoint");
+  const api = new Function("document", `
+    let _rp={dragging:false,playing:true,seeking:true,seekTarget:12,token:5};
+    ${scrubFns}
+    return {rpBeginScrub,getRp:()=>_rp};
+  `)({getElementById:()=>({textContent:'',classList:{remove(){}}})});
+  api.rpBeginScrub();
+  const rp = api.getRp();
+  if (!rp.dragging || rp.playing || rp.seeking || rp.token !== 6 || rp.seekTarget !== null)
+    errs.push("回放拖动：按下进度条必须立即停播并作废旧 seek");
+  // 旧 seek 算完会调用 rpUpdateUI；拖动/seek 期间不能让它回写滑块
+  if (!/if\(slider&&!_rp\.dragging&&!_rp\.seeking&&Number\(slider\.value\)!==_rp\.step\)/.test(appJs))
+    errs.push("回放拖动：拖动或 seek 期间不得让 rpUpdateUI 覆盖滑块位置");
 }
 
 /* ═══════ 2. 淘汰顺序 ═══════ */
@@ -269,6 +312,7 @@ function grab(startMarker, endMarker) {
     "  scheduleRating,",
     "  get live() { return _liveRating; },",
     "  get rendered() { return rendered; },",
+    "  get history() { return gameHistory; },",
     "  setInvoke(f) { holder.invoke = f; },",
     "};",
   ].join("\n");
@@ -291,6 +335,8 @@ function grab(startMarker, endMarker) {
   if (api.live && (api.live[0] !== 42 || api.live[1] !== -7))
     errs.push("评分：_liveRating 内容不对 " + JSON.stringify(api.live));
   if (api.rendered < 1) errs.push("评分：算完应重绘玩家条，实际重绘 " + api.rendered + " 次");
+  if (!api.history[1] || !Array.isArray(api.history[1].rating) || api.history[1].rating[0] !== 42)
+    errs.push("评分：结果应写回对应的历史对象（溢出重排后也不能写错步）");
 
   // 连续落子：推理比落子慢时请求必须排队，不能丢（丢了曲线就断在半路）
   {
@@ -311,6 +357,65 @@ function grab(startMarker, endMarker) {
   api2.scheduleRating();
   await new Promise((r) => setTimeout(r, 30));
   if (api2.live) errs.push("评分：失败时不该写入 _liveRating");
+}
+
+/* ═══════ 长局历史：总步数、溢出评分、缓存与自动存档 ═══════ */
+{
+  const histSrc = grab("function movesPlayedNow(", "function recordHistory(")
+               + grab("function recordHistory(", "/* ═══ 场面评分（ML）");
+  const api = new Function(`
+    let gameHistory=[], historyRecordTotal=0, maxPlayers=1;
+    const HISTORY_MEM_MAX=500;
+    let board=[[{owner:0,count:1}]];
+    const saveCurrentGameState=()=>{};
+    const scheduleRating=()=>{};
+    const setTimeout=()=>0;
+    ${histSrc}
+    return {recordHistory, movesPlayedNow,
+            get total(){return historyRecordTotal}, get hist(){return gameHistory}};
+  `)();
+  api.recordHistory({x:0,y:0,player:0,seed:1});
+  api.recordHistory(null,{kind:"erase",x:0,y:0});
+  if (api.movesPlayedNow() !== 2) errs.push("历史：两条记录后 movesPlayedNow 应为 2");
+  api.hist.splice(0, 1);   // 模拟溢出裁剪
+  if (api.movesPlayedNow() !== 2) errs.push("历史：溢出裁剪后总步数不能回退");
+  api.recordHistory({x:0,y:0,player:0,seed:2});
+  if (api.movesPlayedNow() !== 3) errs.push("历史：裁剪后再记录应继续累加总步数");
+
+  const loadSrc = grab("function loadGameFromState(", "// ─── 已保存游戏状态管理");
+  if (!/if\(gameHistory\.length===0\)\{\s*recordHistory\(\)/.test(loadSrc))
+    errs.push("读档：已恢复历史时不该再无条件追加一帧");
+  const setupSrc = grab("function startUnifiedGame(){", "function startLocalFromSetup");
+  if (!/gameCount=\(gameCount\|\|0\)\+1/.test(setupSrc))
+    errs.push("开局：从配置页开新局也要递增 gameCount");
+  const exitSrc = grab("function exitGame(){", "/* ==================== ABOUT");
+  if (/gameCount=0/.test(exitSrc))
+    errs.push("开局：退出不应把 gameCount 重置回 0（否则前几局随机衰减仍在原地）");
+  const overflowSrc = grab("async function flushOverflowHistory(){", "/// 把所有内存历史刷到磁盘");
+  if (!/await waitForRatings\(toTrim\)/.test(overflowSrc))
+    errs.push("长局：溢出裁剪前必须等待对应历史对象的评分完成");
+  if (!/append_round_history/.test(overflowSrc) || /save_round_history/.test(overflowSrc))
+    errs.push("长局：溢出历史应分段追加，不能每 400 步整份重写");
+  if (!/job\.rec\.rating/.test(appJs) || /job\.idx/.test(appJs))
+    errs.push("评分：必须写回记录对象，不能继续用会随裁剪失效的 idx");
+  const saveSrc = grab("function saveCurrentGameState(", "function loadSavedGameState");
+  if (!/_stateSaveBusy/.test(saveSrc))
+    errs.push("自动存档：连续落子时应合并正在进行的保存");
+  const barSrc = grab("function renderPlayerBar(){", "function cloneBoard(");
+  if (!/historyRecordTotal-1/.test(barSrc))
+    errs.push("玩家条：步数显示必须用不受裁剪影响的总数");
+  if (!/_historyRecords=\{\}/.test(appJs))
+    errs.push("历史列表：重建/清空后必须释放旧记录引用");
+  if (!/createDocumentFragment\(\)/.test(appJs))
+    errs.push("历史列表：应使用 DocumentFragment 批量插入");
+  if (!appJs.includes("movesPlayed:k,"))
+    errs.push("回放：process_move 的手数应与正常对局同口径（传 k）");
+  if (!/function rpCollectReplayMoves\(/.test(appJs) || !/tauriInvoke\('replay_moves'/.test(appJs))
+    errs.push("回放：远跳应走 replay_moves 批量命令");
+  if (!/rec\.finalClear/.test(appJs))
+    errs.push("回放：批量推进必须在兜底清盘/作弊等非纯落子边界停下");
+  if (!/await mergeRoundHistoryIntoState\(saved\)/.test(appJs))
+    errs.push("长局：继续游戏前应先合并磁盘里被溢出保存的回合");
 }
 
 /* ═══════ 闪回防护：引擎有结果时不得再跑 JS 模拟 ═══════
@@ -794,6 +899,7 @@ function grab(startMarker, endMarker) {
   const typesFn = grab("function toColorNamesArray(", "function getPlayerTypesArray(")
                + grab("function getPlayerTypesArray(", "async function saveGameHistory(");
   const comp = grab("function compactHistory(", "function expandHistory(");
+  const colorFns = grab("let _playerColors=null;", "// 棋盘边界模式描述");
   const code = [
     "let maxPlayers = 3, size = 7, cols = 7, boardCells = null;",
     "const borderMode = 'default', capMode = '4', capStyle = 'two-one', winCondition = 'last';",
@@ -805,6 +911,7 @@ function grab(startMarker, endMarker) {
     "                    1: { algorithm: 'alphabeta', depth: 2, randomScale: 0, evalKind: 'ml' },",
     "                    2: { algorithm: 'strategy', depth: 1, randomScale: 0 } };",
     "const COLOR_NAMES = ['红', '蓝', '绿'];",
+    "const COLORS = ['#E74C3C', '#F1C40F', '#3498DB'];",
     "const window = { _colorNames: { 0: 'A', 1: 'B', 2: 'C' } };",
     "const formatTime = () => '2026/01/01 00:00:00';",
     "const logWarn = () => {};",
@@ -817,6 +924,8 @@ function grab(startMarker, endMarker) {
     "  throw new Error('意外命令: ' + cmd);",
     "};",
     comp,
+    colorFns,
+    "_playerColors = ['#123456', '#ABCDEF', '#000000'];",
     typesFn,
     saveFn,
     "return { saveGameHistory, get record() { return holder.record; }, cleared };",
@@ -844,6 +953,8 @@ function grab(startMarker, endMarker) {
     if (!Array.isArray(rec.eliminatedOrder) || rec.eliminatedOrder.join(",") !== "1,2")
       errs.push("历史保存：淘汰先后顺序应展开成 [1,2]，实际 " + JSON.stringify(rec.eliminatedOrder));
     if (rec.capStyle !== "two-one") errs.push("历史保存：双爆方式没写进去");
+    if (!Array.isArray(rec.colors) || rec.colors.join(",") !== "#123456,#ABCDEF,#000000")
+      errs.push("历史保存：自定义玩家颜色没写进去，实际 " + JSON.stringify(rec.colors));
     if (!rec.history || !rec.history.c) errs.push("历史保存：回合历史应为紧凑格式");
   }
   if (api.cleared.length !== 1) errs.push("历史保存：成功后应清掉 round_history");
@@ -916,6 +1027,7 @@ function grab(startMarker, endMarker) {
     { turn: 0, snapshot: { "0": { pieces: 0, points: 0 }, "1": { pieces: 0, points: 0 } }, mv: null },
     { turn: 1, snapshot: { "0": { pieces: 1, points: 1 }, "1": { pieces: 0, points: 0 } }, mv: { x: 1, y: 1, player: 0, seed: 7 } },
     { turn: 2, snapshot: { "0": { pieces: 1, points: 1 }, "1": { pieces: 1, points: 3 } }, mv: null, cheat: { kind: "place", x: 2, y: 2, player: 1, count: 3 } },
+    { turn: 3, snapshot: { "0": { pieces: 2, points: 2 }, "1": { pieces: 0, points: 0 } }, mv: null, finalClear: 0 },
   ];
   const packed = h.compactHistory(hist, 2);
   if (!Array.isArray(packed.ch) || !packed.ch[2] || packed.ch[2].kind !== "place")
@@ -924,6 +1036,11 @@ function grab(startMarker, endMarker) {
   if (!back[2] || !back[2].cheat || back[2].cheat.count !== 3)
     errs.push("作弊：展开历史应还原作弊记录");
   if (back[1].cheat) errs.push("作弊：普通落子不该凭空多出作弊字段");
+  if (!Array.isArray(packed.fc) || packed.fc[3] !== 0)
+    errs.push("终局清盘：紧凑历史应保留 finalClear 标记");
+  if (!back[3] || back[3].finalClear !== 0)
+    errs.push("终局清盘：展开历史应还原 finalClear 标记");
+  if (back[1].finalClear !== undefined) errs.push("终局清盘：普通步不该凭空多出清盘标记");
 
   // 作弊开关必须真的接到这条链上：配置页开关 → cheatEnabled → 顶栏按钮。
   // 只在「配置里勾了开启」时按钮才出现，联机一律强制关闭。
@@ -947,10 +1064,43 @@ function grab(startMarker, endMarker) {
     errs.push("作弊开关：联机开局必须强制关作弊");
   // 断点续玩与「再来一局」都要把开关带过去
   if (!/cheatEnabled: !!cheatEnabled/.test(appJs)) errs.push("作弊开关：断点存档应保存开关状态");
-  if (!/cheatEnabled = !!saved\.cheatEnabled/.test(appJs)) errs.push("作弊开关：继续游戏应恢复开关状态");
+  if (!/cheatEnabled = saved\.cheatEnabled === undefined \? true : !!saved\.cheatEnabled/.test(appJs))
+    errs.push("作弊开关：继续游戏应恢复开关状态（旧记录缺字段时按默认开启）");
+  const unfinishedSrc = grab("async function saveUnfinishedGameHistory(", "// ─── 从未完成历史记录继续游戏");
+  if (!/cheatEnabled: !!cheatEnabled/.test(unfinishedSrc))
+    errs.push("作弊开关：未完成历史存档必须写 cheatEnabled，否则从历史继续后按钮消失");
   if (!/cheatEnabled=!!c\.cheat/.test(appJs)) errs.push("作弊开关：再来一局应沿用开关状态");
   // 旧版本默认关：草稿里存的 false 是当时的默认值，升级后要抬成开启
   if (!/cheatDefaultOn!==true/.test(appJs)) errs.push("作弊开关：缺少旧默认值的一次性迁移");
+}
+
+/* ═══════ 一键终局：清盘回放与 AI 并发保护 ═══════ */
+{
+  const clearFn = grab("function applyFinalClearToBoard(", "/** history 中是否存在");
+  const clear = new Function(clearFn + "; return applyFinalClearToBoard;")();
+  const cell = (owner, count) => ({ owner, count });
+  const b = [[cell(0, 3), cell(1, 2)], [cell(2, 1), cell(0, 1)]];
+  clear(b, 0);
+  if (b[0][1].owner !== null || b[1][0].owner !== null || b[0][1].count !== 0 || b[1][0].count !== 0)
+    errs.push("终局清盘：回放应清掉非赢家棋子");
+  if (b[0][0].owner !== 0 || b[0][0].count !== 3 || b[1][1].owner !== 0)
+    errs.push("终局清盘：赢家棋子不能被动");
+
+  const btnSrc = grab("function updateFastFinishBtn(){", "function showFastFinishOverlay");
+  if (!/!fastFinishing&&!animating/.test(btnSrc))
+    errs.push("一键终局：落子动画期间必须隐藏按钮");
+  const ffSrc = grab("async function fastFinish(){", "// ── AI 思考计时");
+  if (!/_aiTurnToken\+\+/.test(ffSrc))
+    errs.push("一键终局：启动模拟前必须作废还在等待的 AI 回合");
+  if (!/if\(animating\)/.test(ffSrc))
+    errs.push("一键终局：落子动画期间不能启动模拟（会与真实落子并发改写棋盘/历史）");
+  if (!/prevChainStats/.test(ffSrc) || !/prevRounds/.test(ffSrc))
+    errs.push("一键终局：必须保留真实段落的连爆/淘汰信息，不能只留模拟段");
+  if (!/if\(h\.finalClear/.test(ffSrc))
+    errs.push("一键终局：兜底清盘标记要传给回放");
+  const aiSrc = grab("async function triggerAI(){", "/* ==================== LOCAL GAME");
+  if (!/turnToken!==_aiTurnToken/.test(aiSrc))
+    errs.push("AI 回合：等待返回/思考期间被一键终局作废后必须放弃落子");
 }
 
 /* ═══════ 作弊面板的样式必须真的在（曾经只写了 HTML，没写 CSS） ═══════ */

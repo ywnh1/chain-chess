@@ -165,6 +165,7 @@ node tauri/check_logic.mjs     # 从两份 app.js 抽真实函数跑断言
 node tauri/check_lan.mjs       # 局域网联机协议（多沙箱模拟收发）
 node tauri/check_nav.mjs       # 页面返回逻辑（逐条验证「从哪进就回哪」）
 node tauri/check_pwa_wasm.mjs  # PWA 的 wasm 产物（直接加载 docs/pkg 跑规则）
+node tauri/check_pwa_storage.mjs  # PWA 存储层（IndexedDB 降级 / 回合历史分块 / 旧数据迁移）
 cd engine && cargo test                                  # 规则 / AI / 评分
 cd tauri/src-tauri && cargo test --lib                   # 宿主与联机
 cd docs/wasm && cargo check --target wasm32-unknown-unknown   # PWA 引擎

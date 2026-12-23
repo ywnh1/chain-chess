@@ -17,6 +17,10 @@
   const ROUND_KEY = 'roundHistory';
   const SETTINGS_KEY = 'settings';
   const GAME_STATE_KEY = 'gameState';
+  // 回合历史分块：避免长局每次溢出都把整份数组重写一遍（IndexedDB 与 localStorage 降级都适用）
+  const ROUND_META_KEY = 'roundHistory__meta';
+  const ROUND_CHUNK_PREFIX = 'roundHistory__chunk__';
+  const ROUND_CHUNK_SIZE = 500;
 
   // ── 存储层常量 ──
   const DB_NAME = 'chainchess';
@@ -315,6 +319,58 @@
     return next;
   }
 
+  // ── 回合历史：分块存储（500 条一个 chunk） ──
+  // 旧版把整份数组放在 pageState/roundHistory 里。这里兼容读取旧键，
+  // 第一次追加时拆成 chunk，并删除旧键；读取时按顺序重排 turn。
+  function renumberTurns(list) {
+    return list.map(function (h, i) {
+      return Object.assign({}, h, { turn: i });
+    });
+  }
+  async function clearRoundStore() {
+    const meta = await lsGet(ROUND_META_KEY, null);
+    const n = meta && Number(meta.chunks) > 0 ? Number(meta.chunks) : 0;
+    for (let i = 1; i <= n; i++) await lsDel(ROUND_CHUNK_PREFIX + i);
+    await lsDel(ROUND_META_KEY);
+    await lsDel(ROUND_KEY);
+  }
+  async function loadRoundStore() {
+    const meta = await lsGet(ROUND_META_KEY, null);
+    if (meta && Number(meta.chunks) > 0) {
+      const n = Number(meta.chunks);
+      const out = [];
+      for (let i = 1; i <= n; i++) {
+        const c = await lsGet(ROUND_CHUNK_PREFIX + i, []);
+        if (Array.isArray(c)) out.push.apply(out, c);
+      }
+      return renumberTurns(out);
+    }
+    const legacy = await lsGet(ROUND_KEY, []);
+    return Array.isArray(legacy) ? renumberTurns(legacy) : [];
+  }
+  async function appendRoundStore(data) {
+    if (!Array.isArray(data) || !data.length) return;
+    const meta = await lsGet(ROUND_META_KEY, null);
+    let chunks = meta && Number(meta.chunks) > 0 ? Number(meta.chunks) : 0;
+    let tail = [];
+    if (chunks > 0) {
+      const last = await lsGet(ROUND_CHUNK_PREFIX + chunks, []);
+      if (Array.isArray(last)) tail = last.slice();
+    } else {
+      const legacy = await lsGet(ROUND_KEY, []);
+      if (Array.isArray(legacy)) tail = legacy.slice();
+    }
+    const combined = tail.concat(data);
+    const start = chunks > 0 ? chunks : 1;
+    let count = 0;
+    for (let i = 0; i < combined.length; i += ROUND_CHUNK_SIZE) {
+      await lsSet(ROUND_CHUNK_PREFIX + (start + count), combined.slice(i, i + ROUND_CHUNK_SIZE));
+      count++;
+    }
+    await lsSet(ROUND_META_KEY, { chunks: start + count - 1 });
+    if (chunks === 0) await lsDel(ROUND_KEY);
+  }
+
   // ── WASM 引擎加载（动态 import，懒加载） ──
   let wasmModule = null;
   let wasmPromise = null;
@@ -341,6 +397,8 @@
     let json;
     if (cmd === 'process_move') {
       json = m.process_move_cmd(JSON.stringify(args || {}));
+    } else if (cmd === 'replay_moves') {
+      json = m.replay_moves_cmd(JSON.stringify(args || {}));
     } else if (cmd === 'rate_board') {
       json = m.rate_board_cmd(JSON.stringify(args || {}));
     } else if (cmd === 'simulate_to_end') {
@@ -382,6 +440,7 @@
     switch (cmd) {
       // 引擎命令
       case 'process_move':
+      case 'replay_moves':
       case 'rate_board':
       case 'ai_move':
       case 'ai_move_v2':
@@ -464,15 +523,17 @@
       }
 
       // 回合历史（溢出存储）
-      case 'load_round_history': {
-        const v = await lsGet(ROUND_KEY, []);
-        return Array.isArray(v) ? v : [];
-      }
+      case 'load_round_history':
+        return loadRoundStore();
+      case 'append_round_history':
+        await appendRoundStore(args.data || []);
+        return undefined;
       case 'save_round_history':
-        await lsSet(ROUND_KEY, args.data || []);
+        await clearRoundStore();
+        await appendRoundStore(args.data || []);
         return undefined;
       case 'clear_round_history':
-        await lsDel(ROUND_KEY);
+        await clearRoundStore();
         return undefined;
 
       // 未完成游戏存档

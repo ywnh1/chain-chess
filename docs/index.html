@@ -163,7 +163,7 @@
 
     <!-- 玩家配置列表 -->
     <div id="playerConfigList" class="player-config-list">
-      <p style="font-size:.82rem;color:var(--dim);margin:6px 0 4px;font-weight:500">点玩家卡片可以改名字、换类型和 AI 参数<button
+      <p style="font-size:.82rem;color:var(--dim);margin:6px 0 4px;font-weight:500">点玩家卡片可以改名字、颜色、类型和 AI 参数<button
           type="button" class="hint-btn" onclick="openHint('player-config')" aria-label="玩家配置说明">!</button></p>
     </div>
 
@@ -177,6 +177,15 @@
       <h3 id="playerModalTitle">玩家设置</h3>
       <div class="form-row"><label>名称</label>
         <input type="text" id="playerNameInput" maxlength="16" placeholder="输入玩家名称（可选）" autocomplete="off">
+      </div>
+      <div class="form-row" id="playerColorRow">
+        <label>玩家颜色</label>
+        <div id="playerColorPresets" class="color-presets" role="group" aria-label="预设玩家颜色"></div>
+        <div class="color-custom">
+          <input type="color" id="playerColorPicker" aria-label="用色盘选择玩家颜色">
+          <input type="text" id="playerColorHex" maxlength="7" placeholder="#RRGGBB"
+            aria-label="输入颜色代码" autocomplete="off" spellcheck="false">
+        </div>
       </div>
       <div class="form-row"><label>类型<button type="button" class="hint-btn" onclick="openHint('ai-type')"
             aria-label="AI 类型说明">!</button></label>

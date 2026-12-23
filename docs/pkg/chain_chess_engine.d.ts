@@ -24,6 +24,11 @@ export function process_move_cmd(json: string): string;
 export function rate_board_cmd(json: string): string;
 
 /**
+ * 批量回放命令：与 Tauri 的 replay_moves 同语义
+ */
+export function replay_moves_cmd(json: string): string;
+
+/**
  * 一键终局命令
  */
 export function simulate_to_end_cmd(json: string): string;
@@ -37,6 +42,7 @@ export interface InitOutput {
     readonly engine_version: (a: number) => void;
     readonly process_move_cmd: (a: number, b: number, c: number) => void;
     readonly rate_board_cmd: (a: number, b: number, c: number) => void;
+    readonly replay_moves_cmd: (a: number, b: number, c: number) => void;
     readonly simulate_to_end_cmd: (a: number, b: number, c: number) => void;
     readonly __wbindgen_export: (a: number) => void;
     readonly __wbindgen_add_to_stack_pointer: (a: number) => number;

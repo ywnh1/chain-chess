@@ -42,6 +42,7 @@ function grabFn(name) {
 
 const DEPS = ["getMaxPlayersByArea", "countOpenCells", "resolveRandomBorder",
               "resolveRandomCap", "htmlEsc", "setSelected", "normalizeCapMode",
+              "normalizeHexColor", "normalizePlayerColors", "playerColor", "playerSoftColor",
               // localClick 落子后要按引擎胜负判定收局（碾压规则）
               "winnerFromEngine",
               // localClick 给 process_move 传已落手数（前两轮免疫碾压判胜）
@@ -392,10 +393,11 @@ function makeSandbox(role, peerId = null, port = 43210) {
     const setInterval = mockSetInterval, clearInterval = mockClearInterval;
     const vibrate = __env.vibrate;
     let gameMode=null, curPlayer=0, gameOver=false, isPaused=false, animating=false, aiThinking=false;
+    let fastFinishing=false, _aiTurnToken=0;
     let board=[], size=7, cols=7, maxPlayers=2, boardCells=null, borderMode='default', capMode='4', firstMovePos=null;
-    let _colorNames={}, _originPage=null;
+    let _colorNames={}, _originPage=null, _playerColors=null;
     let aiPlayers=new Set(), aiConfigs={}, eliminatedPlayers=new Set();
-    let eliminationRounds=[], eliminationInfo={}, gameHistory=[], chainStats={};
+    let eliminationRounds=[], eliminationInfo={}, gameHistory=[], historyRecordTotal=0, chainStats={};
     let maxChainOverall={player:null,length:0}, undoStack=[];
     // IPv6 开关：默认关。测试通过 __env 控制。
     let appSettings={ipv6Lan:false};
@@ -407,9 +409,9 @@ function makeSandbox(role, peerId = null, port = 43210) {
     let capStyle='one-two', winCondition='last';
     let cells = [];
     const mkBoard=(s,c)=>Array.from({length:s},()=>Array.from({length:c},()=>({owner:null,count:0})));
-    const resetRoundHistory=()=>{gameHistory=[]};
+    const resetRoundHistory=()=>{gameHistory=[];historyRecordTotal=0};
     const clearSavedGameState=()=>{};
-    const recordHistory=()=>{gameHistory.push({turn:gameHistory.length})};
+    const recordHistory=()=>{gameHistory.push({turn:gameHistory.length});historyRecordTotal++};
     // renderBoard 在真实代码里负责填充 cells；这里用同尺寸占位元素代替，
     // 让 triggerAI 里的 cells[x][y] 取得到东西。
     const renderBoard=()=>{

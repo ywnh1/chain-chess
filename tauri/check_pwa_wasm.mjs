@@ -37,14 +37,14 @@ function firstMoveOnly() {
   return b;
 }
 
-function processMove(board, x, y, player, maxPlayers) {
+function processMove(board, x, y, player, maxPlayers, seed = 12345) {
   const r = JSON.parse(
     mod.process_move_cmd(
       JSON.stringify({
         board, size: 7, x, y, player, maxPlayers,
         borderMode: "default", capMode: "4",
         capStyle: "one-two", winCondition: "last",
-        seed: 12345,
+        seed,
       })
     )
   );
@@ -68,6 +68,34 @@ for (const mp of [2, 3, 4]) {
   b[6][5] = { owner: 2, count: 3, th: null, blocked: false };
   const d = processMove(b, 0, 0, 0, 3);
   if (d.gameOver) errs.push(`3 人局常规落子被误判结束，winner=${d.winner}`);
+}
+
+/* 批量回放必须和逐步 process_move 得到同一盘面 */
+{
+  const b = empty(7, 7);
+  b[3][3] = { owner: 0, count: 1, th: null, blocked: false };
+  b[4][4] = { owner: 1, count: 1, th: null, blocked: false };
+  const moves = [[3, 3, 0, 101], [4, 4, 1, 102], [3, 3, 0, 103], [4, 4, 1, 104]];
+  let stepBoard = b;
+  for (const [x, y, player, seed] of moves) {
+    stepBoard = processMove(stepBoard, x, y, player, 2, seed).board;
+  }
+  const r = JSON.parse(mod.replay_moves_cmd(JSON.stringify({
+    board: b, size: 7, maxPlayers: 2, borderMode: "default",
+    capMode: "4", capStyle: "one-two", moves,
+  })));
+  if (!r.ok) errs.push("replay_moves 失败: " + r.error);
+  else {
+    if (r.data.applied !== moves.length) errs.push("replay_moves：applied 数量不对");
+    if (JSON.stringify(r.data.board) !== JSON.stringify(stepBoard)) {
+      errs.push("replay_moves：盘面与逐步 process_move 不一致");
+    }
+  }
+  const bad = JSON.parse(mod.replay_moves_cmd(JSON.stringify({
+    board: b, size: 7, maxPlayers: 2, borderMode: "default",
+    capMode: "4", capStyle: "one-two", moves: [[9, 9, 0, 1]],
+  })));
+  if (bad.ok && bad.data.applied !== 0) errs.push("replay_moves：越界坐标应返回 applied=0");
 }
 
 /* 3. 一键终局必须等所有人落首子，不能把「只有一人有子」当打完 */

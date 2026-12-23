@@ -35,6 +35,7 @@ wasm-bindgen 导出层，用 JSON 进出：
 | WASM 导出 | 对应 Tauri 命令 |
 |---|---|
 | `process_move_cmd` | `process_move`（含胜负判定、双爆方式） |
+| `replay_moves_cmd` | `replay_moves`（批量回放连续落子） |
 | `ai_move_cmd`（按 `algorithm` 分派） | `ai_move` / `ai_move_v2` / `ai_move_strategy` |
 | `rate_board_cmd` | `rate_board`（每位玩家的 ML 场面分，结算页评分曲线用） |
 | `simulate_to_end_cmd` | `simulate_to_end` |
@@ -45,7 +46,7 @@ Tauri 特有的功能，由 `engine.js` 在浏览器侧等价实现：
 
 | Tauri 能力 | PWA 实现 |
 |---|---|
-| 文件系统存储（历史/存档/设置） | `localStorage`（`chainchess:` 前缀） |
+| 文件系统存储（历史/存档/设置） | `IndexedDB`（优先，旧 localStorage 自动迁移；不可用时降级 `localStorage`） |
 | 导出对话框（`export_game_history_dialog`） | Blob 下载（返回 `fallback:字节数`，兼容前端） |
 | `import_game_history` | 按 `id` 去重合并 |
 | 触觉反馈（haptics 插件） | 前端已有 `navigator.vibrate` 回退，无需改动 |
@@ -122,8 +123,7 @@ python3 -m http.server 8899
 ## 已知差异 / 限制
 
 - **不能联机**：浏览器无法监听 TCP 端口，局域网与 IPv6 跨网络联机都只在桌面 / Android 版提供。
-- **存储容量**：历史记录用 `localStorage`，约 5MB 上限。Tauri 版写文件系统没这个限制。
-  以后记录多了可以换成 IndexedDB，`engine.js` 的存储命令是集中封装的，改动点很小。
+- **存储容量**：历史记录优先存 `IndexedDB`，容量随浏览器配额；仅在 IndexedDB 不可用时降级到约 5MB 的 `localStorage`。旧 localStorage 数据会在启动时自动迁移。
 - **AI 速度**：WASM 版没有根级并行（rayon 用不了），深度大的 AI 会比桌面版慢，
   浏览器单线程，移动端更明显。深度 ≤ 3 时体感没差别。
 - **更新提示**：PWA 同样参与更新检查，发现新版本后点「下载更新」会跳到下载中心

@@ -144,6 +144,42 @@ mod wasm_exports {
         ok(&ProcessMoveResult { board: b, eliminated, killed_by, chain_count, game_over, winner, steps, exploded })
     }
 
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ReplayReq {
+        board: GameBoard,
+        size: usize,
+        max_players: usize,
+        border_mode: BorderMode,
+        #[serde(default)]
+        cap_mode: Option<CapMode>,
+        #[serde(default)]
+        cap_style: Option<CapStyle>,
+        moves: Vec<[u64; 4]>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ReplayResult {
+        board: GameBoard,
+        applied: usize,
+    }
+
+    /// 批量回放命令：与 Tauri 的 replay_moves 同语义
+    #[wasm_bindgen]
+    pub fn replay_moves_cmd(json: &str) -> String {
+        let r: ReplayReq = match serde_json::from_str(json) {
+            Ok(v) => v,
+            Err(e) => return err(&format!("参数解析失败: {}", e)),
+        };
+        let mut b = r.board;
+        let applied = apply_replay_moves(
+            &mut b, r.size, r.max_players, r.border_mode,
+            r.cap_mode.unwrap_or_default(), r.cap_style.unwrap_or_default(), &r.moves,
+        );
+        ok(&ReplayResult { board: b, applied })
+    }
+
     /// AI 走棋命令（按 algorithm 分派：pvs / alphabeta / strategy）
     #[wasm_bindgen]
     pub fn ai_move_cmd(json: &str) -> String {
@@ -519,9 +555,20 @@ mod tests {
                 // mv 重放一致性
                 let mut rb = b.clone();
                 for h in &r.history {
-                    let mv = h.mv.expect("mv with seed");
-                    let (x, y, pl, seed) = (mv[0] as usize, mv[1] as usize, mv[2] as usize, mv[3]);
-                    process_click_with_killer(&mut rb, sz, x, y, pl, max_players, bm, cm, Some(seed));
+                    if let Some(mv) = h.mv {
+                        let (x, y, pl, seed) = (mv[0] as usize, mv[1] as usize, mv[2] as usize, mv[3]);
+                        process_click_with_killer(&mut rb, sz, x, y, pl, max_players, bm, cm, Some(seed));
+                    }
+                    if let Some(w) = h.final_clear {
+                        for row in rb.iter_mut() {
+                            for c in row.iter_mut() {
+                                if c.owner.is_some() && c.owner != Some(w) {
+                                    c.owner = None;
+                                    c.count = 0;
+                                }
+                            }
+                        }
+                    }
                 }
                 assert_eq!(rb, r.board, "{bm:?}×{cm:?}: replay must match simulation");
             }

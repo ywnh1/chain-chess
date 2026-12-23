@@ -7,7 +7,7 @@
 //! 桌面端与 WASM 端唯一的实现差异是并行：桌面用 Rayon 多核，WASM 单线程。
 //! 用 `parallel` feature 切换，业务代码里通过 `par_iter_or_seq!` 表达。
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::fs;
 use std::sync::OnceLock;
 
@@ -182,6 +182,10 @@ pub struct TurnHistory {
     /// 回放（以及中断继续）就无法重现作弊后的棋盘。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cheat: Option<serde_json::Value>,
+    /// 兜底终局清掉非赢家棋子（值 = 赢家下标）。回放也要执行这一步，
+    /// 否则棋盘会保留终局时已经被清掉的输家棋子，和结算/图表对不上。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub final_clear: Option<usize>,
 }
 
 
@@ -223,6 +227,10 @@ pub struct HistoryRecord {
     pub winner: Option<usize>,
     #[serde(default)]
     pub color_names: Vec<String>,
+    /// 每位玩家自定义的颜色（#RRGGBB）。缺省/空表示按预设顺序，
+    /// 老记录照旧可读；回放和历史图表靠它还原当时的配色。
+    #[serde(default)]
+    pub colors: Vec<String>,
     #[serde(default)]
     pub chain_stats: std::collections::HashMap<String, ChainStatsPlayer>,
     #[serde(default)]
@@ -320,7 +328,9 @@ pub fn simulate_to_end(
     let mut max_chain = MaxChain { player: None, length: 0 };
     let mut history: Vec<TurnHistory> = Vec::new();
     let mut cur = cur_player;
-    let mut gc = game_count;
+    // game_count 是「第几局」，不是「第几步」。正常对局整局都传同一个值；
+    // 这里之前每步 +1，会让 A-B/PVS 的随机扰动在终局模拟里切换节奏。
+    let gc = game_count;
     let mut no_move_round = 0usize;
     // 步数上限保持原值：再往上调只会让「AI 互送」的极端局面多跑几百步搜索，
     // 实测设备基准测试因此慢了 20%（同一引擎，同样局面）。撞到上限不再把残局
@@ -426,9 +436,9 @@ pub fn simulate_to_end(
             // 终局内同步补算：结算页的评分曲线必须画满，不能只有真实落子那一段
             rating: if compute_rating { Some(rating_of(&b, max_players, border_mode, cap_mode)) } else { None },
             cheat: None,
+            final_clear: None,
         });
 
-        gc += 1;
         let idx = alive.iter().position(|p| *p == cur).unwrap_or(0);
         cur = alive[(idx + 1) % alive.len()];
     }
@@ -436,7 +446,7 @@ pub fn simulate_to_end(
     let winner = if needs_fallback {
         let w = finish_with_clear(&mut b, max_players, &mut elim);
         // 最终局面变了（清盘），最后一条快照与评分要跟着改，否则排名/图表对不上
-        update_final_moment(&mut history, &b, max_players, border_mode, cap_mode, compute_rating);
+        update_final_moment(&mut history, &b, max_players, border_mode, cap_mode, compute_rating, w);
         w
     } else {
         preferred
@@ -533,12 +543,13 @@ fn finish_with_clear(b: &mut GameBoard, max_players: usize, elim: &mut Vec<usize
 
 
 /// 兜底清盘后更新最后一帧（没有落子时补一帧初始局面）
-fn update_final_moment(history: &mut Vec<TurnHistory>, b: &GameBoard, max_players: usize, border_mode: BorderMode, cap_mode: CapMode, compute_rating: bool) {
+fn update_final_moment(history: &mut Vec<TurnHistory>, b: &GameBoard, max_players: usize, border_mode: BorderMode, cap_mode: CapMode, compute_rating: bool, final_clear: Option<usize>) {
     let snap = snapshot_of(b, max_players);
     let rating = if compute_rating { Some(rating_of(b, max_players, border_mode, cap_mode)) } else { None };
     if let Some(h) = history.last_mut() {
         h.snapshot = snap;
         h.rating = rating;
+        h.final_clear = final_clear;
     } else {
         history.push(TurnHistory {
             turn: 0,
@@ -546,6 +557,7 @@ fn update_final_moment(history: &mut Vec<TurnHistory>, b: &GameBoard, max_player
             mv: None,
             rating,
             cheat: None,
+            final_clear,
         });
     }
 }
@@ -1032,15 +1044,15 @@ pub fn eval_board_ml(board: &GameBoard, player: usize, game_count: u32, border_m
 
 /// 获取当前棋盘的玩家数
 pub fn max_players_for(board: &GameBoard) -> usize {
-    let mut players: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut mask: u64 = 0;
     for row in board {
         for c in row {
             if let Some(owner) = c.owner {
-                players.insert(owner);
+                mask |= 1u64 << owner;
             }
         }
     }
-    players.len().max(2)
+    (mask.count_ones() as usize).max(2)
 }
 
 
@@ -1275,7 +1287,7 @@ pub fn process_click_with_killer_inner(
     x: usize,
     y: usize,
     player: usize,
-    _max_players: usize,
+    max_players: usize,
     border_mode: BorderMode,
     cap_mode: CapMode,
     cap_style: CapStyle,
@@ -1283,12 +1295,15 @@ pub fn process_click_with_killer_inner(
     collect: bool,
 ) -> (Vec<usize>, u32, Vec<(usize, usize)>, Vec<GameBoard>, Vec<(usize, usize)>) {
     let cols = board.first().map_or(sz, |r| r.len());   // 列数：长方形时与行数不同
-    // collect owners before
-    let before: HashSet<usize> = board
-        .iter()
-        .flatten()
-        .filter_map(|c| c.owner)
-        .collect();
+    // 玩家最多 10 个，用位图代替 HashSet：AI 搜索热路径每次落子都会调用这里。
+    let mut before_mask: u64 = 0;
+    for row in board.iter() {
+        for c in row.iter() {
+            if let Some(p) = c.owner {
+                before_mask |= 1u64 << p;
+            }
+        }
+    }
 
     // 连锁逐步快照：前端动画按引擎真实结果渲染，杜绝 cap3/cap5 随机特殊格方向跳变
     let mut steps: Vec<GameBoard> = Vec::new();
@@ -1319,7 +1334,7 @@ pub fn process_click_with_killer_inner(
     // chain reaction (FIFO = VecDeque)
     let mut chain: VecDeque<(usize, usize)> = VecDeque::new();
     // victim -> killer：记录每个玩家最后一次被谁覆盖棋子（最后覆盖者即击败者）
-    let mut last_killer: HashMap<usize, usize> = HashMap::new();
+    let mut last_killer: Vec<Option<usize>> = vec![None; max_players];
     // 首子放置不进连锁（首子等级 = 阈值 n-1 为临界态，本步仅"放置"；
     // 避免 random 模式下首子阈值与连锁阈值不一致导致首子立即爆炸）
     if !is_first {
@@ -1422,7 +1437,7 @@ pub fn process_click_with_killer_inner(
                 _ => None,
             };
 
-            let mut apply = |board: &mut GameBoard, nx: usize, ny: usize, ti: usize, owner: usize, last_killer: &mut HashMap<usize, usize>| {
+            let mut apply = |board: &mut GameBoard, nx: usize, ny: usize, ti: usize, owner: usize, last_killer: &mut [Option<usize>]| {
                 if let Some(sp) = special {
                     if ti == sp {
                         if cap_mode == CapMode::Cap3 {
@@ -1434,7 +1449,9 @@ pub fn process_click_with_killer_inner(
                         } else {
                             // 重炮(cap5)：随机一个方向"加 2"——空格变 2 级，有棋子原等级 +2
                             if let Some(pv) = board[nx][ny].owner {
-                                if pv != owner { last_killer.insert(pv, owner); }
+                                if pv != owner {
+                                    if let Some(slot) = last_killer.get_mut(pv) { *slot = Some(owner); }
+                                }
                             }
                             board[nx][ny].owner = Some(owner);
                             board[nx][ny].count = board[nx][ny].count.saturating_add(2);
@@ -1445,7 +1462,9 @@ pub fn process_click_with_killer_inner(
                 }
                 if board[nx][ny].blocked { return; }   // 飞进空洞：棋子直接消失（等价默认边界的飞出棋盘）
                 if let Some(pv) = board[nx][ny].owner {
-                    if pv != owner { last_killer.insert(pv, owner); }
+                    if pv != owner {
+                        if let Some(slot) = last_killer.get_mut(pv) { *slot = Some(owner); }
+                    }
                 }
                 board[nx][ny].owner = Some(owner);
                 board[nx][ny].count = board[nx][ny].count.saturating_add(1);
@@ -1463,7 +1482,9 @@ pub fn process_click_with_killer_inner(
                         if let Some((x2, y2)) = first_open_in_dir(board, tx, ty, ddx, ddy) {
                             if !board[x2][y2].blocked {
                                 if let Some(pv) = board[x2][y2].owner {
-                                    if pv != owner { last_killer.insert(pv, owner); }
+                                    if pv != owner {
+                                        if let Some(slot) = last_killer.get_mut(pv) { *slot = Some(owner); }
+                                    }
                                 }
                                 board[x2][y2].owner = Some(owner);
                                 board[x2][y2].count = board[x2][y2].count.saturating_add(1);
@@ -1491,20 +1512,27 @@ pub fn process_click_with_killer_inner(
         }
     }
 
-    // owners after
-    let after: HashSet<usize> = board
-        .iter()
-        .flatten()
-        .filter_map(|c| c.owner)
-        .collect();
-
-    let mut eliminated: Vec<usize> = before.difference(&after).copied().collect();
-    eliminated.sort(); // 确定顺序，避免前端排行错乱
+    // owners after：位图差集天然按玩家编号升序
+    let mut after_mask: u64 = 0;
+    for row in board.iter() {
+        for c in row.iter() {
+            if let Some(p) = c.owner {
+                after_mask |= 1u64 << p;
+            }
+        }
+    }
+    let mut eliminated: Vec<usize> = Vec::new();
+    let mut bits = before_mask & !after_mask;
+    while bits != 0 {
+        let p = bits.trailing_zeros() as usize;
+        eliminated.push(p);
+        bits &= bits - 1;
+    }
     // 为每个被淘汰玩家确定击败者（最后一次覆盖其棋子的玩家）
     let mut killed_by: Vec<(usize, usize)> = Vec::new();
     for &victim in &eliminated {
-        if let Some(&killer) = last_killer.get(&victim) {
-            killed_by.push((victim, killer));
+        if let Some(Some(killer)) = last_killer.get(victim) {
+            killed_by.push((victim, *killer));
         }
     }
     (eliminated, chain_count, killed_by, steps, exploded)
@@ -1586,6 +1614,34 @@ pub fn process_click_styled_with_killer(
     let (eliminated, chain_count, killed_by, _, _) =
         process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, false);
     (eliminated, chain_count, killed_by)
+}
+
+/// 批量应用回放中连续记录的落子。`moves` 每项是 [x, y, player, seed]。
+/// 不重新搜索、不做动画快照，只按真实规则推进棋盘；遇到非法记录时停止并返回已应用数。
+/// 供长回放拖动一次性推进几百步，避免前端每步跨一次 IPC/WASM 边界。
+#[allow(clippy::too_many_arguments)]
+pub fn apply_replay_moves(
+    board: &mut GameBoard,
+    size: usize,
+    max_players: usize,
+    border_mode: BorderMode,
+    cap_mode: CapMode,
+    cap_style: CapStyle,
+    moves: &[[u64; 4]],
+) -> usize {
+    let rows = board.len();
+    let cols = board.first().map_or(0, |r| r.len());
+    for (idx, mv) in moves.iter().enumerate() {
+        let (x, y, player) = (mv[0] as usize, mv[1] as usize, mv[2] as usize);
+        if rows == 0 || x >= rows || y >= cols || player >= max_players {
+            return idx;
+        }
+        process_click_styled_with_killer(
+            board, size, x, y, player, max_players,
+            border_mode, cap_mode, cap_style, Some(mv[3]),
+        );
+    }
+    moves.len()
 }
 
 
@@ -2898,12 +2954,14 @@ mod tests {
             mv: Some([1, 2, 0, 42]),
             rating: Some(vec![19, -13]),
             cheat: Some(cheat.clone()),
+            final_clear: Some(1),
         };
         let json = serde_json::to_string(&h).expect("序列化失败");
         assert!(json.contains("rating"), "JSON 里应包含 rating: {}", json);
         assert!(json.contains("cheat"), "JSON 里应包含 cheat: {}", json);
         let back: TurnHistory = serde_json::from_str(&json).expect("反序列化失败");
         assert_eq!(back.rating, Some(vec![19, -13]), "评分在往返中丢失");
+        assert_eq!(back.final_clear, Some(1), "兜底清盘标记在往返中丢失");
         assert_eq!(back.mv, Some([1, 2, 0, 42]));
         assert_eq!(back.cheat, Some(cheat), "作弊记录在往返中丢失");
 
@@ -3256,6 +3314,35 @@ mod fast_finish_tests {
         assert_eq!(elim[0], 3, "原有淘汰顺序不能被插到前面");
     }
 
+    #[test]
+    fn replay_batch_matches_single_steps() {
+        let mut b = empty(5, 5);
+        put(&mut b, 2, 2, 0, 1);
+        put(&mut b, 2, 3, 1, 1);
+        let moves: [[u64; 4]; 4] = [[2, 2, 0, 7], [2, 3, 1, 8], [2, 2, 0, 9], [2, 3, 1, 10]];
+
+        let mut one_by_one = b.clone();
+        for mv in moves {
+            process_click_styled_with_killer(
+                &mut one_by_one, 5, mv[0] as usize, mv[1] as usize, mv[2] as usize,
+                2, BorderMode::Default, CapMode::Cap4, CapStyle::OneTwo, Some(mv[3]),
+            );
+        }
+        let mut batch = b.clone();
+        let applied = apply_replay_moves(
+            &mut batch, 5, 2, BorderMode::Default, CapMode::Cap4, CapStyle::OneTwo, &moves,
+        );
+        assert_eq!(applied, moves.len());
+        assert_eq!(batch, one_by_one, "批量回放必须和单步落子得到同一盘面");
+
+        let mut bad = b;
+        assert_eq!(
+            apply_replay_moves(&mut bad, 5, 2, BorderMode::Default, CapMode::Cap4, CapStyle::OneTwo, &[[9, 9, 0, 1]]),
+            0,
+            "越界回放记录必须停止而不是 panic"
+        );
+    }
+
     /// 兜底清盘后最后一帧快照要跟着改，否则结算排名/曲线与棋盘对不上。
     #[test]
     fn fallback_updates_last_snapshot() {
@@ -3268,15 +3355,108 @@ mod fast_finish_tests {
             mv: Some([0, 0, 0, 0]),
             rating: None,
             cheat: None,
+            final_clear: None,
         }];
         let mut elim = Vec::new();
         let w = finish_with_clear(&mut b, 2, &mut elim).unwrap();
-        update_final_moment(&mut hist, &b, 2, BorderMode::Default, CapMode::Cap4, true);
+        update_final_moment(&mut hist, &b, 2, BorderMode::Default, CapMode::Cap4, true, Some(w));
         let last = hist.last().unwrap();
         assert_eq!(last.snapshot["0"].pieces, 1, "赢家棋子数按清盘后计算");
         assert_eq!(last.snapshot["1"].pieces, 0, "输家棋子必须归零");
         assert!(last.rating.is_some(), "一键终局要补评分，否则曲线画不满");
+        assert_eq!(last.final_clear, Some(w), "兜底清盘必须留下回放标记");
         assert_eq!(w, 0);
+    }
+
+    /// 一键终局里的 AI 必须和正常对局一样：整局都传同一个 game_count。
+    /// gc 每步 +1 会让 A-B/PVS 的随机扰动节奏在中途变化，表现与正常对局不一致。
+    #[test]
+    fn simulate_keeps_game_count_fixed_like_normal_game() {
+        let sz = 7;
+        let max_players = 2;
+        let mut b = empty(sz, sz);
+        put(&mut b, 2, 3, 0, 1);
+        put(&mut b, 4, 3, 1, 1);
+        let mut cfg = std::collections::HashMap::new();
+        for p in 0..max_players {
+            cfg.insert(
+                p.to_string(),
+                serde_json::json!({"algorithm":"alphabeta","depth":1,"randomScale":20,"evalKind":"points"}),
+            );
+        }
+        let game_count = 0u32;
+        let r = simulate_to_end(
+            b.clone(), sz, max_players, 0, vec![], BorderMode::Default, CapMode::Cap4,
+            CapStyle::OneTwo, WinCondition::Last, None, game_count, 0, false, cfg.clone(),
+        );
+        let limit = r.history.len().min(8);
+        assert!(limit >= 3, "测试局面应至少模拟出几步");
+        let mut rb = b;
+        let mut elim: Vec<usize> = Vec::new();
+        for (step, h) in r.history.iter().take(limit).enumerate() {
+            let mv = h.mv.expect("模拟步骤应带落子");
+            assert_eq!(
+                mv[3],
+                (game_count as u64)
+                    .wrapping_mul(1_000_003)
+                    .wrapping_add(step as u64),
+                "第 {step} 步的随机种子也应使用固定的 game_count"
+            );
+            let player = mv[2] as usize;
+            let expect = find_best_move(
+                &rb, sz, player, 1, &elim, max_players, game_count, None,
+                EvalKind::Points, CapStyle::OneTwo, BorderMode::Default, CapMode::Cap4, 20,
+            ).expect("正常 AI 应有合法落子");
+            assert_eq!(
+                (mv[0] as usize, mv[1] as usize),
+                expect,
+                "第 {step} 步：一键终局应和正常对局用同一个 game_count"
+            );
+            let (elims, _, _) = process_click_styled_with_killer(
+                &mut rb, sz, mv[0] as usize, mv[1] as usize, player, max_players,
+                BorderMode::Default, CapMode::Cap4, CapStyle::OneTwo, Some(mv[3]),
+            );
+            for e in elims {
+                if !elim.contains(&e) {
+                    elim.push(e);
+                }
+            }
+        }
+    }
+
+    /// 兜底终局清盘后要在最后一条历史上留下标记；回放方据此清盘才能和终局盘面一致。
+    #[test]
+    fn fallback_marks_history_for_replay() {
+        let sz = 5;
+        let mut b = empty(sz, sz);
+        put(&mut b, 2, 2, 0, 4);   // cap4 下已到阈值，两位都没有合法落子
+        put(&mut b, 4, 4, 1, 4);
+        let mut cfg = std::collections::HashMap::new();
+        for p in 0..2 {
+            cfg.insert(
+                p.to_string(),
+                serde_json::json!({"algorithm":"alphabeta","depth":1,"randomScale":0,"evalKind":"points"}),
+            );
+        }
+        let r = simulate_to_end(
+            b.clone(), sz, 2, 0, vec![], BorderMode::Default, CapMode::Cap4,
+            CapStyle::OneTwo, WinCondition::Last, None, 0, 0, false, cfg,
+        );
+        assert_eq!(r.history.len(), 1, "无落子可走时兜底也要补一帧终局历史");
+        let w = r.history[0].final_clear.expect("兜底终局必须留下清盘标记");
+        assert_eq!(Some(w), r.winner);
+        let mut rb = b;
+        if let Some(winner) = r.history[0].final_clear {
+            for row in rb.iter_mut() {
+                for c in row.iter_mut() {
+                    if c.owner.is_some() && c.owner != Some(winner) {
+                        c.owner = None;
+                        c.count = 0;
+                    }
+                }
+            }
+        }
+        assert_eq!(rb, r.board, "按历史清盘后必须和终局棋盘一致");
     }
 
     /// 一键终局必须按真实 cap_style 模拟：two-one 与 one-two 的扩散不同。
@@ -3308,6 +3488,16 @@ mod eval_tests {
 
     fn hole(b: &mut GameBoard, x: usize, y: usize) {
         b[x][y] = Cell { owner: None, count: 0, th: None, blocked: true };
+    }
+
+    #[test]
+    fn max_players_counts_distinct_owners() {
+        let mut b = empty(3, 3);
+        assert_eq!(max_players_for(&b), 2, "空盘至少按 2 人处理");
+        put(&mut b, 0, 0, 0, 1);
+        put(&mut b, 1, 1, 2, 1);
+        put(&mut b, 2, 2, 5, 1);
+        assert_eq!(max_players_for(&b), 3, "位图统计应只算不同玩家数");
     }
 
     /// 回环边界下没有「中心更好」这回事：把同一个子放在中心或角落，位置分应当一致。
