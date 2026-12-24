@@ -1090,13 +1090,62 @@ function grab(startMarker, endMarker) {
     errs.push("转场：开始游戏没有接入转场，或没有减弱动态效果降级");
   if (!/function startTutorial\(/.test(appJs) || !/function maybeAutoTutorial\(/.test(appJs))
     errs.push("新手指导：缺少首次启动或重新体验入口逻辑");
-  const tutorialSrc = grab("const TUTORIAL_STEPS=[", "let _tutorialActive");
-  const tutorialSteps = new Function(tutorialSrc + "\nreturn TUTORIAL_STEPS;")();
-  if (tutorialSteps.length !== 7) errs.push("新手指导：应包含 7 个引导步骤");
-  if (!tutorialSteps.some(s => s.target === '#board') ||
-      !tutorialSteps.some(s => s.target === '#playerBar') ||
-      !tutorialSteps.every(s => s.title && s.text))
-    errs.push("新手指导：步骤目标或文字不完整");
+  if (!/function tutorialAfterHumanClick\(/.test(appJs) ||
+      !/function tutorialWillExplode\(/.test(appJs) ||
+      !/function tutorialWatch\(/.test(appJs))
+    errs.push("新手指导：缺少交互式回合推进逻辑");
+  if (!/function tutorialMarkForbidden\(/.test(appJs) ||
+      !/isInRestrictedZone\(i,j,board\)/.test(appJs))
+    errs.push("新手指导：缺少 AI 首子禁区标记");
+  if (!/aiPlayers=new Set\(\[1\]\)/.test(appJs) || !/gameMode='ai'/.test(appJs))
+    errs.push("新手指导：没有使用真实 AI 对局");
+  if (!/tutorialAfterHumanClick\(x,y,willExplode\)/.test(appJs))
+    errs.push("新手指导：棋盘点击没有接入回合进度反馈");
+  if (!appJs.includes("if(_tutorialActive||gameMode==='tutorial')return;"))
+    errs.push("新手指导：教程对局不应被自动存档");
+  if (/TUTORIAL_STEPS/.test(appJs))
+    errs.push("新手指导：不应再使用静态步骤数组");
+  const capSrc = grab("function capForMode(", "// 边界模式感知的邻居函数");
+  const bestSrc = grab("function tutorialBestPiece(", "function tutorialCellSelector(");
+  const explodeSrc = grab("function tutorialWillExplode(", "function tutorialAfterHumanClick(");
+  const tutApi = new Function(
+    "let _tutorialActive=true,_tutorialPhase='second_explosion',curPlayer=0,size=7,cols=7,borderMode='default',capMode='4';\n" +
+    "const board=Array.from({length:7},()=>Array.from({length:7},()=>({owner:null,count:0,blocked:false})));\n" +
+    "board[3][3]={owner:0,count:3,blocked:false};board[3][4]={owner:0,count:1,blocked:false};board[2][2]={owner:1,count:3,blocked:false};\n" +
+    capSrc + bestSrc + explodeSrc +
+    "\nreturn {best:tutorialBestPiece(0),willExplode:tutorialWillExplode,setPhase:function(p){_tutorialPhase=p}};"
+  )();
+  if (!tutApi.best || tutApi.best.x !== 3 || tutApi.best.y !== 3 || tutApi.best.count !== 3)
+    errs.push("新手指导：应选中点数最高的己方棋子作为引导目标");
+  if (!tutApi.willExplode(3, 3) || tutApi.willExplode(3, 4) || tutApi.willExplode(2, 2))
+    errs.push("新手指导：第二次爆炸的点击判定不正确");
+  tutApi.setPhase('first_explosion');
+  if (tutApi.willExplode(3, 3))
+    errs.push("新手指导：非第二阶段不应提前判定第二次爆炸");
+  const afterSrc = grab("function tutorialAfterHumanClick(", "function tutorialWatch(");
+  const flowApi = new Function(
+    "let _tutorialActive=true,_tutorialPhase='first_move',curPlayer=1,gameOver=false;\n" +
+    "let _phase=null,_render=0,_final=null;\n" +
+    "function tutorialBestPiece(owner){return owner===0?{x:0,y:0,count:3}:{x:1,y:1,count:3};}\n" +
+    "function tutorialRender(){_render++;}\n" +
+    "function tutorialSetPhase(p){_phase=p;_tutorialPhase=p;}\n" +
+    "function tutorialEnterFinal(t,x){_final=[t,x];_tutorialPhase='done';}\n" +
+    afterSrc +
+    "\nreturn {run:function(phase,cp,over,we){_phase=null;_final=null;_render=0;_tutorialPhase=phase;curPlayer=cp;gameOver=over;tutorialAfterHumanClick(0,0,we);return {phase:_phase,render:_render,final:_final};}};"
+  )();
+  const steps = [
+    ['first_move', 1, false, false, 'ai_first'],
+    ['ai_first', 0, false, false, 'first_explosion'],
+    ['first_explosion', 1, false, false, 'ai_move'],
+    ['second_explosion', 1, false, false, 'ai_second_move'],
+  ];
+  for (const [phase, cp, over, we, want] of steps) {
+    const got = flowApi.run(phase, cp, over, we);
+    if (got.phase !== want)
+      errs.push("新手指导：" + phase + " 应推进到 " + want + "，实际为 " + got.phase);
+  }
+  const endFlow = flowApi.run('second_explosion', 1, false, true);
+  if (!endFlow.final) errs.push("新手指导：第二次爆炸后应进入完成页");
 }
 
 /* ═══════ 胜利规则：引擎判出的胜者必须真的用上 ═══════
@@ -1254,7 +1303,7 @@ function grab(startMarker, endMarker) {
       "body.fixed-page{", "#history-rank.screen", ".history-overview{", ".ho-link{", ".hr-card{",
       ".hr-metric{", ".color-card{", ".color-conflict{", ".color-suggest-btn{",
       ".color-open-btn{", ".color-picker-inner{", ".cp-sv{", ".cp-hue-wrap input[type=\"range\"]{",
-      ".tutorial-layer{", ".tutorial-spotlight{", ".tutorial-tip{",
+      ".tutorial-layer{", ".tutorial-spotlight{", ".tutorial-tip{", ".cell.tutorial-forbidden{",
       "body.entry-pending", "body.entry-fx", "body.game-start-fx", ".fx-overlay{", ".fx-overlay.run{",
     ]) {
       if (!css.includes(sel)) errs.push("样式：" + name + " 缺少 " + sel);

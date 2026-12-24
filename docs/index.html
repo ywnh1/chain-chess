@@ -1614,18 +1614,17 @@
   <div id="tutorialLayer" class="tutorial-layer" aria-hidden="true">
     <div class="tutorial-veil"></div>
     <div class="tutorial-spotlight" id="tutorialSpotlight"></div>
-    <section class="tutorial-tip" id="tutorialTip" role="dialog" aria-modal="true"
-      aria-labelledby="tutorialTitle" tabindex="-1">
+    <section class="tutorial-tip" id="tutorialTip" role="dialog"
+      aria-labelledby="tutorialTitle" aria-describedby="tutorialText" tabindex="-1">
       <div class="tutorial-kicker">
-        <span id="tutorialStepLabel">1 / 7</span>
+        <span id="tutorialStepLabel">1 / 5</span>
         <span class="tutorial-badge">新手指导</span>
       </div>
-      <h3 id="tutorialTitle">欢迎来到连锁棋</h3>
-      <p id="tutorialText"></p>
+      <h3 id="tutorialTitle">欢迎来到新手教程</h3>
+      <p id="tutorialText" aria-live="polite"></p>
       <div class="tutorial-actions">
-        <button type="button" class="glass-btn" onclick="stopTutorial()">跳过</button>
-        <button type="button" class="glass-btn" id="tutorialPrevBtn" onclick="tutorialPrev()">上一步</button>
-        <button type="button" class="glass-btn primary" id="tutorialNextBtn" onclick="tutorialNext()">下一步</button>
+        <button type="button" class="glass-btn" id="tutorialSkipBtn" onclick="stopTutorial()">跳过</button>
+        <button type="button" class="glass-btn primary" id="tutorialNextBtn" onclick="tutorialNext()" style="display:none">完成</button>
       </div>
     </section>
   </div>

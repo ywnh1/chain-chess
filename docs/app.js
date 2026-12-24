@@ -940,6 +940,7 @@ let playerBarMetric='ml';
 let cheatEnabled=false;
 // 最近一次 ML 评分缓存（renderPlayerBar 是同步的，评分是异步算的）
 let _liveRating=null;
+let _tutorialActive=false;   // 首次安装的新手指导（交互式真实对局）
 
 // 首子落位（用于限制其他玩家落子）
 let firstMovePos=null;
@@ -2280,7 +2281,7 @@ async function saveGameHistory(winner, mode, aiAlg, aiDp, historyArg){
 }// ─── 保存未完成游戏历史记录（用于异常退出后继续游戏） ───
 async function saveUnfinishedGameHistory(){
   if(!gameMode||gameOver)return;
-  if(gameMode==='tutorial')return;
+  if(_tutorialActive||gameMode==='tutorial')return;
   // ★ 在 await 之前捕获所有全局变量的快照（避免 exitGame 在 await 期间重置全局变量后读取到空值）
   const _board = board;
   const _size = size;
@@ -2511,7 +2512,7 @@ function loadGameFromState(saved){
 // ─── 已保存游戏状态管理（用于继续游戏） ───
 function saveCurrentGameState(historyOverride){
   if(!gameMode||gameOver)return;
-  if(gameMode==='tutorial')return;
+  if(_tutorialActive||gameMode==='tutorial')return;
   if(_stateSaveBusy){_stateSaveDirty=true;return;}
   _stateSaveBusy=true;_stateSaveDirty=false;
   // historyOverride 可选：外部传入完整历史（解决刷盘后 gameHistory 不全的问题）
@@ -2583,7 +2584,7 @@ function setupAutoSave(){
     document.addEventListener('visibilitychange', function(){
       if(document.hidden){
         pauseGameClock();
-        if(!gameOver && gameMode && gameMode!=='tutorial' && !_unfinishedHistorySaved){
+        if(!gameOver && gameMode && gameMode!=='tutorial' && !_tutorialActive && !_unfinishedHistorySaved){
           _unfinishedHistorySaved = true;
           saveUnfinishedGameHistory();
         }
@@ -2592,7 +2593,7 @@ function setupAutoSave(){
       }
     });
     window.addEventListener('beforeunload', function(){
-      if(!gameOver && gameMode && gameMode!=='tutorial' && !_unfinishedHistorySaved){
+      if(!gameOver && gameMode && gameMode!=='tutorial' && !_tutorialActive && !_unfinishedHistorySaved){
         _unfinishedHistorySaved = true;
         saveUnfinishedGameHistory();
       }
@@ -4857,7 +4858,17 @@ function handleCheatPick(x,y){
 function handleClick(x,y){
   if(cheatMode){handleCheatPick(x,y);return;}   // 作弊拾取模式优先于正常落子
   if(board[x]&&board[x][y]&&board[x][y].blocked)return;   // 空洞点不动
-  if(!aiThinking&&!isPaused&&!animating)localClick(x,y);
+  if(!aiThinking&&!isPaused&&!animating){
+    if(_tutorialActive&&typeof tutorialAfterHumanClick==='function'){
+      const willExplode=(typeof tutorialWillExplode==='function')?tutorialWillExplode(x,y):false;
+      const p=localClick(x,y);
+      if(p&&typeof p.then==='function'){
+        p.then(function(){if(_tutorialActive)tutorialAfterHumanClick(x,y,willExplode)}).catch(function(){});
+      }
+    }else{
+      localClick(x,y);
+    }
+  }
 }
 
 /* ==================== SETTLEMENT ==================== */
@@ -8962,18 +8973,9 @@ function renderAiBenchReport(){
   showDeviceBenchView('aiReport');
 }
 
-/* ═══════ 首次安装新手指导 ═══════ */
+/* ═══════ 首次安装新手指导（交互式真实对局） ═══════ */
 const TUTORIAL_SEEN_KEY='chainchess:tutorialSeen';
-const TUTORIAL_STEPS=[
-  {target:'#board',title:'这是你的棋盘',text:'每格是一颗棋子，圆点表示点数。你执红棋，对手执蓝棋；先把对方的棋子都同化或清空就赢。'},
-  {target:'.cell[data-i="0"][data-j="4"]',title:'开局第一手',text:'开局还没有棋子时，点空位会放下一颗 1 点棋子。第一颗棋子要避开已有棋子周围太近的位置。'},
-  {target:'.cell[data-i="2"][data-j="2"]',title:'点自己的棋子',text:'有了棋子后，每回合点一下自己的棋子，给它加 1 点。现在这颗是 3 点，圆点越多力量越大。'},
-  {target:'.cell[data-i="2"][data-j="2"]',title:'攒满就会爆炸',text:'默认规则下，一个格子攒满 4 点就会爆炸：自己清空，向上、下、左、右各送出 1 点。'},
-  {target:'.cell[data-i="2"][data-j="1"]',title:'同化与连锁',text:'炸出去的点落到空位会长出新棋子，落到对手棋子上会把它变成你的；如果对方也到了 4 点，会继续爆炸，形成连锁。'},
-  {target:'#playerBar',title:'看顶部状态',text:'顶部显示双方的颜色、点数和当前回合；高亮的标签就是正在行动的一方。'},
-  {target:null,title:'现在可以开始了',text:'基本规则就这些。之后可以在设置或游戏配置里重新体验新手指导，现在去开始一局吧。'}
-];
-let _tutorialActive=false,_tutorialStep=0,_tutorialReturn='gameSetup';
+let _tutorialReturn='gameSetup',_tutorialPhase='idle',_tutorialTimer=0,_tutorialFinalTitle='',_tutorialFinalText='';
 
 function tutorialSeen(){
   try{return localStorage.getItem(TUTORIAL_SEEN_KEY)==='1'}catch(e){return false}
@@ -8982,44 +8984,92 @@ function markTutorialSeen(){
   try{localStorage.setItem(TUTORIAL_SEEN_KEY,'1')}catch(e){}
 }
 function setupTutorialGame(){
-  board=mkBoard(5,5,null);
-  board[0][0].owner=0;board[0][0].count=1;
-  board[2][2].owner=0;board[2][2].count=3;
-  board[2][1].owner=1;board[2][1].count=3;
-  board[3][3].owner=1;board[3][3].count=1;
-  size=5;cols=5;maxPlayers=2;boardCells=null;curPlayer=0;
-  gameMode='tutorial';gameOver=false;isPaused=false;animating=false;aiThinking=false;fastFinishing=false;
-  aiPlayers=new Set();aiConfigs={};eliminatedPlayers=new Set();
-  eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};
-  maxChainOverall={player:null,length:0};undoStack=[];firstMovePos=null;
-  historyRecordTotal=0;_liveRating=null;
-  _colorNames={0:'你',1:'对手'};_playerColors=['#E74C3C','#3498DB'];
+  gameHistory=[];historyRecordTotal=0;_ratingGen++;_ratingPending.length=0;
+  _aiTurnToken++;
+  board=mkBoard(7,7,null);
+  size=7;cols=7;maxPlayers=2;boardCells=null;curPlayer=0;firstMovePos=null;
+  gameMode='ai';gameOver=false;isPaused=false;animating=false;aiThinking=false;fastFinishing=false;
+  aiPlayers=new Set([1]);
+  aiConfigs={1:{algorithm:'strategy',depth:2,randomScale:0,evalKind:'ml',useMlEval:true}};
+  aiAlgorithm='strategy';aiDepth=2;
+  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};chainStats={};
+  maxChainOverall={player:null,length:0};undoStack=[];_liveRating=null;chainSkipAll=false;
+  _colorNames={0:'你',1:'AI'};_playerColors=['#E74C3C','#3498DB'];
   borderMode='default';capMode='4';capStyle='one-two';winCondition='last';
   playerBarMetric='points';cheatEnabled=false;
   try{if(typeof lanRole!=='undefined')lanRole=null}catch(e){}
-  _aiTurnToken++;
   clearAiHint();
+  recordHistory();
   renderBoard(true);
   renderPlayerBar();
   try{document.getElementById('msg').textContent='';}catch(e){}
   try{const po=document.getElementById('pauseOverlay');if(po)po.style.display='none';}catch(e){}
   try{const ff=document.getElementById('fastFinishBtn');if(ff)ff.style.display='none';}catch(e){}
   document.body.style.background='';
+  _lastGameConfig=null;
 }
-function positionTutorialSpotlight(step){
+function tutorialBestPiece(owner){
+  let best=null;
+  for(let i=0;i<size;i++)for(let j=0;j<cols;j++){
+    const c=board[i]&&board[i][j];
+    if(!c||c.blocked||c.owner!==owner)continue;
+    if(!best||c.count>best.count||(c.count===best.count&&(i<best.x||(i===best.x&&j<best.y)))){
+      best={x:i,y:j,count:c.count};
+    }
+  }
+  return best;
+}
+function tutorialCellSelector(piece){
+  return piece?('#board .cell[data-i="'+piece.x+'"][data-j="'+piece.y+'"]'):null;
+}
+function tutorialMarkForbidden(on){
+  const marked=document.querySelectorAll('#board .cell.tutorial-forbidden');
+  for(let i=0;i<marked.length;i++)marked[i].classList.remove('tutorial-forbidden');
+  if(!on)return;
+  for(let i=0;i<size;i++)for(let j=0;j<cols;j++){
+    const d=board[i]&&board[i][j];
+    if(!d||d.blocked)continue;
+    if(isInRestrictedZone(i,j,board)){
+      const el=cells[i]&&cells[i][j];
+      if(el)el.classList.add('tutorial-forbidden');
+    }
+  }
+}
+function tutorialView(){
+  if(_tutorialPhase==='first_move'){
+    return {label:'1 / 5',title:'欢迎来到新手教程',text:'先点任意一个空格，落下你的第一颗棋子。',target:'#board'};
+  }
+  if(_tutorialPhase==='ai_first'){
+    return {label:'2 / 5',title:'帮 AI 落第一颗棋子',text:'现在轮到 AI，但它还没有棋子。红色斜纹是禁止落子区域，点击禁区外的一个空格，帮 AI 落下第一颗棋子。',target:'#board'};
+  }
+  if(_tutorialPhase==='first_explosion'){
+    const p=tutorialBestPiece(0);
+    return {label:'3 / 5',title:'完成第一次爆炸',text:'你的第一颗棋子现在是 '+(p?p.count:3)+' 点。点一下高亮的棋子，让它达到 4 点并爆炸。',target:tutorialCellSelector(p)||'#board'};
+  }
+  if(_tutorialPhase==='ai_move'){
+    return {label:'4 / 5',title:'看 AI 走一步',text:'AI 会自己点它的棋子。等它走完，就再次轮到你。',target:tutorialCellSelector(tutorialBestPiece(1))||'#board'};
+  }
+  if(_tutorialPhase==='second_explosion'){
+    const p=tutorialBestPiece(0);
+    return {label:'5 / 5',title:'轮流加子，完成第二次爆炸',text:'每次点自己的棋子加 1 点，然后 AI 会走一步。继续轮流，把任意一颗攒到 4 点，完成第二次爆炸。'+(p?' 当前最高是 '+p.count+' 点。':''),target:tutorialCellSelector(p)||'#board'};
+  }
+  if(_tutorialPhase==='ai_second_move'){
+    return {label:'5 / 5',title:'AI 正在走一步',text:'等 AI 走完，再继续点你的棋子加子。',target:tutorialCellSelector(tutorialBestPiece(1))||'#board'};
+  }
+  return {label:'完成',title:_tutorialFinalTitle||'新手指导完成',text:_tutorialFinalText||'你已经学会了基本操作。',target:null,final:true};
+}
+function positionTutorialSpotlight(targetSelector){
   const layer=document.getElementById('tutorialLayer');
   const spot=document.getElementById('tutorialSpotlight');
   const tip=document.getElementById('tutorialTip');
   if(!layer||!spot)return;
-  const target=step&&step.target?document.querySelector(step.target):null;
+  const target=targetSelector?document.querySelector(targetSelector):null;
   const r=target?target.getBoundingClientRect():null;
   if(!r||!r.width||!r.height){
     spot.classList.remove('show');
-    layer.classList.add('final');
     if(tip)tip.classList.remove('at-top');
     return;
   }
-  layer.classList.remove('final');
   const pad=12;
   const left=Math.max(4,r.left-pad);
   const top=Math.max(4,r.top-pad);
@@ -9032,26 +9082,92 @@ function positionTutorialSpotlight(step){
   spot.classList.add('show');
   if(tip)tip.classList.toggle('at-top',r.top>window.innerHeight*0.55);
 }
-function showTutorialStep(){
+function tutorialRender(extraHint){
   if(!_tutorialActive)return;
   const layer=document.getElementById('tutorialLayer');
-  const step=TUTORIAL_STEPS[_tutorialStep];
-  if(!layer||!step)return;
+  if(!layer)return;
+  const view=tutorialView();
   layer.classList.add('show');
   layer.setAttribute('aria-hidden','false');
+  layer.classList.toggle('final',!!view.final);
   const stepLabel=document.getElementById('tutorialStepLabel');
   const title=document.getElementById('tutorialTitle');
   const text=document.getElementById('tutorialText');
-  const prev=document.getElementById('tutorialPrevBtn');
+  const skip=document.getElementById('tutorialSkipBtn');
   const next=document.getElementById('tutorialNextBtn');
-  if(stepLabel)stepLabel.textContent=(_tutorialStep+1)+' / '+TUTORIAL_STEPS.length;
-  if(title)title.textContent=step.title;
-  if(text)text.textContent=step.text;
-  if(prev)prev.disabled=_tutorialStep===0;
-  if(next)next.textContent=_tutorialStep>=TUTORIAL_STEPS.length-1?(_tutorialReturn==='gameSetup'?'去开始游戏':'完成'):'下一步';
-  positionTutorialSpotlight(step);
+  if(stepLabel)stepLabel.textContent=view.label;
+  if(title)title.textContent=view.title;
+  if(text)text.textContent=view.text+(extraHint?' '+extraHint:'');
+  if(skip)skip.textContent=view.final?'退出':'跳过';
+  if(next){
+    next.style.display=view.final?'':'none';
+    next.textContent='完成';
+  }
+  tutorialMarkForbidden(_tutorialPhase==='ai_first');
+  positionTutorialSpotlight(view.target);
   const tip=document.getElementById('tutorialTip');
-  if(tip){try{tip.focus({preventScroll:true})}catch(e){try{tip.focus()}catch(_e){}}}
+  if(tip&&(view.final||_tutorialPhase==='first_move')){
+    try{tip.focus({preventScroll:true})}catch(e){try{tip.focus()}catch(_e){}}
+  }
+}
+function tutorialSetPhase(phase){
+  _tutorialPhase=phase;
+  tutorialRender();
+}
+function tutorialEnterFinal(title,text){
+  _tutorialPhase='done';
+  _tutorialFinalTitle=title;
+  _tutorialFinalText=text;
+  isPaused=true;aiThinking=false;animating=false;_aiTurnToken++;
+  tutorialRender();
+}
+function tutorialWillExplode(x,y){
+  if(!_tutorialActive||_tutorialPhase!=='second_explosion'||curPlayer!==0)return false;
+  const c=board[x]&&board[x][y];
+  if(!c||c.owner!==0)return false;
+  return (c.count+1)>=capForMode(x,y,size,borderMode,c);
+}
+function tutorialAfterHumanClick(x,y,willExplode){
+  if(!_tutorialActive)return;
+  if(_tutorialPhase==='first_move'){
+    if(curPlayer===1&&tutorialBestPiece(0))tutorialSetPhase('ai_first');
+    else tutorialRender('请先点一个空格，落下你的第一颗棋子。');
+    return;
+  }
+  if(_tutorialPhase==='ai_first'){
+    if(curPlayer===0&&tutorialBestPiece(1))tutorialSetPhase('first_explosion');
+    else tutorialRender('这个位置不行：AI 的第一颗棋子必须放在红色斜纹区域之外。');
+    return;
+  }
+  if(_tutorialPhase==='first_explosion'){
+    if(curPlayer===1)tutorialSetPhase('ai_move');
+    else if(gameOver)tutorialEnterFinal('第一次爆炸完成','你已经打出了第一次爆炸，不过对局也结束了。');
+    else tutorialRender('现在点击高亮的自己的棋子，让它达到 4 点并爆炸。');
+    return;
+  }
+  if(_tutorialPhase==='second_explosion'){
+    if(willExplode&&(curPlayer===1||gameOver)){
+      tutorialEnterFinal('第二次爆炸完成','太棒了！你已经学会了落子、帮 AI 落子、爆炸和轮流加子。记住：把对手的棋子同化或清空，就能获胜。');
+    }else if(curPlayer===1){
+      tutorialSetPhase('ai_second_move');
+    }else{
+      tutorialRender('点自己的棋子给它加 1 点。');
+    }
+    return;
+  }
+  if(_tutorialPhase==='ai_move'||_tutorialPhase==='ai_second_move'){
+    tutorialRender('稍等，AI 正在走这一步。');
+  }
+}
+function tutorialWatch(){
+  if(!_tutorialActive)return;
+  if(_tutorialPhase!=='done'&&gameOver){
+    tutorialEnterFinal('对局结束','这局已经分出胜负，但你已经掌握了基本操作。');
+    return;
+  }
+  if((_tutorialPhase==='ai_move'||_tutorialPhase==='ai_second_move')&&curPlayer===0&&!aiThinking&&!animating&&!isPaused){
+    tutorialSetPhase('second_explosion');
+  }
 }
 function startTutorial(origin){
   try{
@@ -9059,32 +9175,40 @@ function startTutorial(origin){
     const cur=Router._current||'welcome';
     _tutorialReturn=(origin==='first')?'gameSetup':(origin||cur||'gameSetup');
     if(_tutorialReturn==='game')_tutorialReturn='gameSetup';
+    _tutorialActive=true;
+    window._tutorialActive=true;
+    _tutorialPhase='first_move';_tutorialFinalTitle='';_tutorialFinalText='';
     setupTutorialGame();
     markTutorialSeen();
     try{const ver=currentAppVersion();if(ver&&!appSettings.introSeenVersion){appSettings.introSeenVersion=ver;saveSettings();}}catch(e){}
-    _tutorialActive=true;
-    _tutorialStep=0;
-    window._tutorialActive=true;
     try{document.body.classList.remove('entry-pending','entry-fx')}catch(e){}
     try{const ov=document.getElementById('fxOverlay');if(ov)ov.classList.remove('run','light');}catch(e){}
-    try{const gameEl=document.getElementById('game');if(gameEl)gameEl.setAttribute('inert','');}catch(e){}
     document.body.classList.add('tutorial-active');
+    if(_tutorialTimer)clearInterval(_tutorialTimer);
+    _tutorialTimer=setInterval(tutorialWatch,250);
     if(cur!=='game'){
       Router.navigate('game');
-      setTimeout(function(){if(_tutorialActive)showTutorialStep();},460);
+      setTimeout(function(){if(_tutorialActive)tutorialRender();},460);
     }else{
-      setTimeout(function(){if(_tutorialActive)showTutorialStep();},0);
+      setTimeout(function(){if(_tutorialActive)tutorialRender();},0);
     }
   }catch(e){
     _tutorialActive=false;window._tutorialActive=false;
+    if(_tutorialTimer){clearInterval(_tutorialTimer);_tutorialTimer=0;}
+    _tutorialPhase='idle';
     try{document.body.classList.remove('tutorial-active')}catch(_e){}
     try{const gameEl=document.getElementById('game');if(gameEl)gameEl.removeAttribute('inert');}catch(_e){}
   }
 }
 function stopTutorial(){
   if(!_tutorialActive)return;
-  _tutorialActive=false;_tutorialStep=0;window._tutorialActive=false;
+  _tutorialActive=false;window._tutorialActive=false;
+  if(_tutorialTimer){clearInterval(_tutorialTimer);_tutorialTimer=0;}
+  _tutorialPhase='idle';
+  _aiTurnToken++;
+  _ratingGen++;_ratingPending.length=0;
   try{const layer=document.getElementById('tutorialLayer');if(layer){layer.classList.remove('show','final');layer.setAttribute('aria-hidden','true');}}catch(e){}
+  try{tutorialMarkForbidden(false);}catch(e){}
   try{const spot=document.getElementById('tutorialSpotlight');if(spot)spot.classList.remove('show');}catch(e){}
   try{const tip=document.getElementById('tutorialTip');if(tip)tip.classList.remove('at-top');}catch(e){}
   document.body.classList.remove('tutorial-active');
@@ -9094,21 +9218,18 @@ function stopTutorial(){
     aiPlayers=new Set();aiConfigs={};eliminatedPlayers=new Set();
     eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};
     maxChainOverall={player:null,length:0};undoStack=[];firstMovePos=null;
-    historyRecordTotal=0;_liveRating=null;
+    historyRecordTotal=0;_liveRating=null;_unfinishedHistorySaved=false;
     document.body.style.background='';
+    document.querySelectorAll('.settlement').forEach(function(e){if(e.id!=='pauseOverlay')e.remove()});
+    const po=document.getElementById('pauseOverlay');if(po)po.style.display='none';
+    document.querySelectorAll('.modal').forEach(function(e){e.classList.remove('show')});
   }catch(e){}
   const target=_tutorialReturn||'gameSetup';
   _tutorialReturn='';
   if(Router._current!==target&&typeof Router.switchPage==='function')Router.switchPage(target);
 }
 function tutorialNext(){
-  if(!_tutorialActive)return;
-  if(_tutorialStep>=TUTORIAL_STEPS.length-1){stopTutorial();return;}
-  _tutorialStep++;showTutorialStep();
-}
-function tutorialPrev(){
-  if(!_tutorialActive||_tutorialStep<=0)return;
-  _tutorialStep--;showTutorialStep();
+  if(_tutorialActive&&_tutorialPhase==='done')stopTutorial();
 }
 function maybeAutoTutorial(){
   if(_tutorialActive||tutorialSeen())return;
@@ -9123,6 +9244,7 @@ function maybeAutoTutorial(){
   startTutorial('first');
 }
 window.addEventListener('resize',function(){
-  if(_tutorialActive)positionTutorialSpotlight(TUTORIAL_STEPS[_tutorialStep]);
+  if(_tutorialActive)tutorialRender();
 });
+
 setTimeout(maybeAutoTutorial,1500);

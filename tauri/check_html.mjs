@@ -22,6 +22,9 @@ if(h.includes('id="playerColorPicker"')) e.push("index.html 仍在使用系统�
 if(h.includes('{cfg["games"]}')) e.push("index.html 仍有未展开的报告模板占位符");
 if(!h.includes("startTutorial('settings')")) e.push("index.html 设置页缺少重新体验新手指导入口");
 if(!h.includes("startTutorial('game-config')")) e.push("index.html 游戏配置页缺少重新体验新手指导入口");
+if(!h.includes('id="tutorialSkipBtn"') || !h.includes('id="tutorialNextBtn"'))
+  e.push("index.html 新手指导缺少跳过/完成按钮");
+if(h.includes('id="tutorialPrevBtn"')) e.push("index.html 新手指导不应再有上一步按钮");
 if(!/id="welcomeStartBtn"[^>]*onclick="startSetupWithFx\(this\)"/.test(h))
   e.push("index.html 的欢迎页开始按钮没有接入链式转场");
 if(!/id="startGameBtn"[^>]*onclick="startUnifiedGame\(this\)"/.test(h))
@@ -76,6 +79,9 @@ if(/<a[^>]+target="_blank"/.test(h))e.push('index.html 还有 target="_blank" �
     if(dh.includes('{cfg["games"]}')) e.push("docs/index.html 仍有未展开的报告模板占位符");
     if(!dh.includes("startTutorial('settings')")) e.push("docs/index.html 设置页缺少重新体验新手指导入口");
     if(!dh.includes("startTutorial('game-config')")) e.push("docs/index.html 游戏配置页缺少重新体验新手指导入口");
+    if(!dh.includes('id="tutorialSkipBtn"') || !dh.includes('id="tutorialNextBtn"'))
+      e.push("docs/index.html 新手指导缺少跳过/完成按钮");
+    if(dh.includes('id="tutorialPrevBtn"')) e.push("docs/index.html 新手指导不应再有上一步按钮");
     const stripLan = (s) => {
       const i = s.indexOf("<!-- LAN Multiplayer Screen -->");
       if (i < 0) return s;

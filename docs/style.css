@@ -2491,8 +2491,8 @@ body.fixed-page{
 /* ═══════ 新手指导聚焦层 ═══════ */
 .tutorial-layer{position:fixed;inset:0;z-index:3000;display:none;pointer-events:none}
 .tutorial-layer.show{display:block}
-.tutorial-veil{position:absolute;inset:0;pointer-events:auto;background:transparent}
-.tutorial-layer.final .tutorial-veil{background:rgba(4,8,18,.72)}
+.tutorial-veil{position:absolute;inset:0;pointer-events:none;background:transparent}
+.tutorial-layer.final .tutorial-veil{pointer-events:auto;background:rgba(4,8,18,.72)}
 .tutorial-spotlight{
   position:absolute;display:none;z-index:1;border-radius:16px;pointer-events:none;
   box-shadow:0 0 0 9999px rgba(4,8,18,.72),0 0 0 2px rgba(240,179,75,.9),0 0 32px rgba(240,179,75,.35);
@@ -2518,6 +2518,14 @@ body.fixed-page{
 .tutorial-actions .glass-btn[disabled]{opacity:.35;pointer-events:none}
 body.tutorial-active #game .top,
 body.tutorial-active #skipChainBtn{display:none}
+body.tutorial-active #playerBar .player-tag{pointer-events:none}
+.cell.tutorial-forbidden::after{
+  content:'';position:absolute;inset:2px;z-index:2;border-radius:inherit;pointer-events:none;
+  background:repeating-linear-gradient(135deg,rgba(255,95,95,.28) 0 6px,rgba(255,95,95,.07) 6px 12px);
+  border:1px solid rgba(255,95,95,.5);
+}
+.cell.tutorial-forbidden{cursor:not-allowed}
+.tutorial-layer.final .tutorial-tip{top:50%;bottom:auto;transform:translate(-50%,-50%)}
 @media (prefers-reduced-motion:reduce){
   .tutorial-spotlight,.tutorial-tip{transition:none}
 }
