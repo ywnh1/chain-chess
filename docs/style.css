@@ -1287,29 +1287,83 @@ body.orbs-on .orb-container{display:block}
 .player-config-item .player-info span{font-size:.72rem;color:var(--dim)}
 .player-config-item .edit-hint{font-size:.65rem;color:var(--dim);opacity:.6;flex-shrink:0}
 /* 玩家配置弹窗 */
-.player-modal{max-width:340px;width:90vw}
+.player-modal{max-width:380px;width:92vw}
 .player-modal h3{font-size:1rem;font-weight:600;margin-bottom:10px;text-align:center}
 .player-modal .form-row{margin:6px 0}
 .player-modal .form-row label{font-size:.78rem;color:var(--dim);font-weight:500;display:flex;justify-content:space-between;align-items:center}
-.color-presets{display:flex;flex-wrap:wrap;gap:6px}
+.color-card{
+  margin-top:6px;padding:11px 12px;border:1px solid var(--glass-w-08);border-radius:14px;
+  background:var(--glass-w-04);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+}
+.color-preview{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.color-preview-dot{
+  width:38px;height:38px;border-radius:50%;flex-shrink:0;
+  border:2px solid rgba(255,255,255,.72);
+  box-shadow:0 0 0 1px rgba(0,0,0,.28),0 6px 18px rgba(0,0,0,.28);
+  background:#E74C3C;
+}
+.color-preview-meta{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+.color-preview-meta strong{font-size:.82rem;font-weight:650;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.color-preview-meta span{font-size:.68rem;color:var(--dim);letter-spacing:.5px;font-variant-numeric:tabular-nums}
+.color-preview-state{
+  flex:none;padding:2px 7px;border-radius:999px;border:1px solid var(--glass-w-08);
+  background:var(--glass-w-04);font-size:.58rem;color:var(--dim);white-space:nowrap;
+}
+.color-section-label{margin:8px 0 4px;font-size:.64rem;font-weight:600;color:var(--dim);letter-spacing:.3px}
+.color-presets{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
 .color-swatch{
-  width:26px;height:26px;border-radius:50%;border:2px solid transparent;padding:0;
-  cursor:pointer;touch-action:manipulation;flex-shrink:0;
-  box-shadow:0 0 0 1px rgba(255,255,255,.14),0 2px 6px rgba(0,0,0,.25);
+  position:relative;width:100%;aspect-ratio:1;border-radius:50%;
+  border:2px solid rgba(255,255,255,.18);padding:0;
+  cursor:pointer;touch-action:manipulation;min-width:0;
+  box-shadow:0 0 0 1px rgba(255,255,255,.12),0 3px 8px rgba(0,0,0,.28);
   transition:transform .15s,border-color .15s,box-shadow .15s;
 }
-.color-swatch:active{transform:scale(.9)}
+.color-swatch:active{transform:scale(.92)}
 .color-swatch.selected{
   border-color:#fff;
-  box-shadow:0 0 0 2px var(--accent),0 2px 8px rgba(0,0,0,.35);
+  box-shadow:0 0 0 2px var(--accent),0 3px 10px rgba(0,0,0,.35);
 }
-.color-custom{display:flex;align-items:center;gap:8px;margin-top:7px}
+.color-swatch.selected::after{
+  content:'✓';position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+  color:#fff;font-size:.76rem;font-weight:800;text-shadow:0 1px 3px rgba(0,0,0,.75);
+}
+.color-custom{display:flex;align-items:center;gap:8px;margin-top:4px}
 .color-custom input[type="color"]{
-  width:44px;height:34px;padding:0;border:1px solid var(--border);border-radius:8px;
-  background:var(--glass-w-04);cursor:pointer;flex-shrink:0;
+  width:52px;height:38px;padding:3px;border:1px solid var(--glass-border);border-radius:12px;
+  background:var(--glass-w-06);cursor:pointer;flex-shrink:0;
 }
+.color-custom input[type="color"]::-webkit-color-swatch-wrapper{padding:0}
+.color-custom input[type="color"]::-webkit-color-swatch{border:0;border-radius:8px}
 .color-custom input[type="text"]{flex:1;min-width:0;letter-spacing:.5px;text-transform:uppercase}
 .color-custom input[type="text"].player-color-invalid{border-color:var(--danger,#ff6060)}
+.color-invalid{font-size:.66rem;line-height:1.4;color:var(--danger,#ff7b7b);margin-top:5px}
+.color-conflict{
+  margin:8px 0 2px;padding:10px 11px;border-radius:12px;
+  border:1px solid rgba(240,179,75,.35);background:rgba(240,179,75,.08);
+  text-align:left;
+}
+.color-conflict.severe{border-color:rgba(255,112,112,.45);background:rgba(255,112,112,.08)}
+.color-conflict-head{display:flex;align-items:flex-start;gap:8px}
+.color-conflict-icon{
+  width:20px;height:20px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+  background:rgba(240,179,75,.18);color:var(--accent);font-size:.72rem;font-weight:800;
+}
+.color-conflict.severe .color-conflict-icon{background:rgba(255,112,112,.18);color:#ff8a8a}
+.color-conflict-body{min-width:0;flex:1}
+.color-conflict-title{font-size:.75rem;font-weight:700;line-height:1.4;color:var(--text)}
+.color-conflict-desc{font-size:.68rem;line-height:1.5;color:var(--dim);margin:3px 0 0}
+.color-conflict-compare{display:flex;align-items:center;gap:6px;margin-top:7px}
+.color-conflict-swatch{width:18px;height:18px;border-radius:50%;border:1px solid rgba(255,255,255,.35);box-shadow:0 0 0 1px rgba(0,0,0,.2)}
+.color-conflict-note{font-size:.62rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.color-conflict-suggest{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px}
+.color-conflict-suggest-label{font-size:.63rem;color:var(--dim);white-space:nowrap}
+.color-suggest-btn{
+  display:inline-flex;align-items:center;gap:5px;padding:3px 8px 3px 4px;
+  border:1px solid var(--glass-w-10);border-radius:999px;background:var(--glass-w-06);
+  color:var(--text);font:inherit;font-size:.63rem;cursor:pointer;touch-action:manipulation;
+}
+.color-suggest-btn:active{transform:scale(.96)}
+.color-suggest-dot{width:12px;height:12px;border-radius:50%;border:1px solid rgba(255,255,255,.35);flex:none}
 .player-modal .form-row input[type="text"]{
   width:100%;padding:10px 12px;
   border:1px solid var(--border);border-radius:8px;
@@ -2213,10 +2267,15 @@ body.fixed-page{
   -webkit-backdrop-filter:blur(var(--liquid-blur));
 }
 .hr-card h4{font-size:.9rem;font-weight:700;color:var(--text);margin:0 0 8px}
-.hr-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:2px 0 12px}
-.hr-metric{display:flex;flex-direction:column;gap:2px;min-width:0}
-.hr-metric .hr-num{font-size:1.2rem;font-weight:700;line-height:1.1;color:var(--text);font-variant-numeric:tabular-nums}
-.hr-label{font-size:.68rem;color:var(--dim);white-space:nowrap}
+.hr-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch;margin:2px 0 12px}
+.hr-metric{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:2px;min-width:0;min-height:62px;padding:8px 4px;
+  border:1px solid var(--glass-w-06);border-radius:12px;background:var(--glass-w-03);
+  text-align:center;
+}
+.hr-metric .hr-num{font-size:1.2rem;font-weight:700;line-height:1.1;color:var(--text);font-variant-numeric:tabular-nums;text-align:center}
+.hr-label{font-size:.68rem;color:var(--dim);white-space:nowrap;text-align:center}
 .hr-mode-dist-title{font-size:.68rem;color:var(--dim);margin:0 0 4px}
 .hr-mode-row{
   display:grid;grid-template-columns:64px minmax(0,1fr) 28px;gap:8px;
@@ -2260,3 +2319,98 @@ body.fixed-page{
 .hr-chain-sub{font-size:.62rem;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hr-chain-len{color:var(--accent);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
 .hr-note{font-size:.64rem;line-height:1.6;color:var(--dim);margin:8px 0 0}
+@media (max-width:340px){
+  .hr-summary{gap:6px}
+  .hr-metric{min-height:58px;padding:7px 2px}
+  .hr-metric .hr-num{font-size:1.05rem}
+  .hr-label{font-size:.62rem}
+}
+
+/* ═══════ 链爆转场（方案 C：链式点亮 → 炸开扩散） ═══════ */
+@keyframes chainNodeIn{
+  0%{opacity:0;transform:translateY(10px) scale(.97)}
+  70%{opacity:1;transform:translateY(0) scale(1)}
+  100%{opacity:1;transform:none}
+}
+@keyframes entryRing{
+  0%{opacity:0;transform:scale(.76)}
+  35%{opacity:.8}
+  100%{opacity:0;transform:scale(1.24)}
+}
+@keyframes gameBoardIn{
+  0%{opacity:0;transform:scale(.97)}
+  100%{opacity:1;transform:none}
+}
+@keyframes gamePlayerBarIn{
+  0%{opacity:0;transform:translateY(6px)}
+  100%{opacity:1;transform:none}
+}
+@keyframes fxRing{
+  0%{opacity:.85;transform:scale(.15)}
+  70%{opacity:.35}
+  100%{opacity:0;transform:scale(8)}
+}
+@keyframes fxDot{
+  0%{opacity:.95;transform:scale(.3)}
+  60%{opacity:.75;transform:scale(2.2)}
+  100%{opacity:0;transform:scale(3.4)}
+}
+.fx-overlay{
+  position:fixed;inset:0;z-index:9000;pointer-events:none;overflow:hidden;display:none;
+}
+.fx-overlay.run{display:block}
+.fx-overlay span{
+  position:absolute;left:var(--fx-x,50%);top:var(--fx-y,50%);
+  width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;
+  border:1px solid rgba(240,179,75,.7);
+  box-shadow:0 0 28px rgba(240,179,75,.22);
+  transform:scale(.15);opacity:0;
+  animation:fxRing 620ms var(--ease-out-ui) both;
+}
+.fx-overlay span:nth-child(2){
+  animation-delay:80ms;border-color:rgba(95,195,195,.6);
+  box-shadow:0 0 28px rgba(95,195,195,.2);
+}
+.fx-overlay span:nth-child(3){
+  animation-delay:160ms;border-color:rgba(200,140,240,.55);
+  box-shadow:0 0 28px rgba(200,140,240,.18);
+}
+.fx-overlay.light span:nth-child(n+2){display:none}
+.fx-overlay.run::after{
+  content:'';position:absolute;left:var(--fx-x,50%);top:var(--fx-y,50%);
+  width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;
+  background:rgba(255,229,180,.95);
+  box-shadow:0 0 22px rgba(240,179,75,.65);
+  transform:scale(.3);opacity:0;
+  animation:fxDot 360ms ease-out both;
+}
+@media (prefers-reduced-motion:no-preference){
+  body.entry-fx #welcome .logo{position:relative}
+  body.entry-fx #welcome .logo::after{
+    content:'';position:absolute;inset:-12px;border-radius:26px;
+    border:1px solid rgba(240,179,75,.5);pointer-events:none;
+    opacity:0;
+    animation:entryRing 720ms var(--ease-out-ui) 80ms backwards;
+  }
+  body.entry-fx #welcome .logo,
+  body.entry-fx #welcome .tagline,
+  body.entry-fx #welcome .start-btn,
+  body.entry-fx #welcome .lan-btn,
+  body.entry-fx #welcome .welcome-footer{
+    animation:chainNodeIn 460ms var(--ease-out-ui) backwards;
+  }
+  body.entry-fx #welcome .logo{animation-delay:100ms}
+  body.entry-fx #welcome .tagline{animation-delay:180ms}
+  body.entry-fx #welcome .start-btn{animation-delay:260ms}
+  body.entry-fx #welcome .lan-btn{animation-delay:330ms}
+  body.entry-fx #welcome .welcome-footer{animation-delay:400ms}
+  body.game-start-fx #game .board-wrap{
+    animation:gameBoardIn 520ms var(--ease-out-ui) 120ms backwards;
+  }
+  body.game-start-fx #game .player-bar{
+    animation:gamePlayerBarIn 420ms var(--ease-out-ui) 180ms backwards;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .fx-overlay{display:none!important}
+}

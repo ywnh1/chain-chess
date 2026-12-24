@@ -37,7 +37,7 @@
   <link rel="stylesheet" href="style.css?v=4.1.5">
 </head>
 
-<body>
+<body class="entry-fx">
   <!-- 背景彩色光球容器 -->
   <div class="orb-container" aria-hidden="true">
     <div class="orb"></div>
@@ -59,7 +59,7 @@
         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();Router.navigate('about')}"
         role="button" tabindex="0" aria-label="关于连锁棋"><img src="icons/icon-192.png" alt="连锁棋"><span>连锁棋</span></div>
       <div class="tagline">多人联手，一触即发</div>
-      <button class="glass-btn primary start-btn" onclick="Router.navigate('gameSetup')">开始游戏</button>
+      <button class="glass-btn primary start-btn" id="welcomeStartBtn" onclick="startSetupWithFx(this)">开始游戏</button>
       <div class="welcome-footer">
         <button onclick="Router.navigate('settings')" class="glass-btn about-foot-btn">更多</button>
         <button onclick="Router.navigate('history')" class="glass-btn history-foot-btn">历史记录</button>
@@ -167,7 +167,7 @@
           type="button" class="hint-btn" onclick="openHint('player-config')" aria-label="玩家配置说明">!</button></p>
     </div>
 
-    <button class="glass-btn primary" onclick="startUnifiedGame()"
+    <button class="glass-btn primary" id="startGameBtn" onclick="startUnifiedGame(this)"
       style="margin-top:12px;padding:14px 28px;font-size:1.1rem">开始游戏</button>
   </div>
 
@@ -178,13 +178,27 @@
       <div class="form-row"><label>名称</label>
         <input type="text" id="playerNameInput" maxlength="16" placeholder="输入玩家名称（可选）" autocomplete="off">
       </div>
-      <div class="form-row" id="playerColorRow">
+      <div class="form-row color-editor" id="playerColorRow">
         <label>玩家颜色</label>
-        <div id="playerColorPresets" class="color-presets" role="group" aria-label="预设玩家颜色"></div>
-        <div class="color-custom">
-          <input type="color" id="playerColorPicker" aria-label="用色盘选择玩家颜色">
-          <input type="text" id="playerColorHex" maxlength="7" placeholder="#RRGGBB"
-            aria-label="输入颜色代码" autocomplete="off" spellcheck="false">
+        <div class="color-card">
+          <div class="color-preview">
+            <span class="color-preview-dot" id="playerColorPreviewDot"></span>
+            <span class="color-preview-meta">
+              <strong id="playerColorPreviewName">玩家 1</strong>
+              <span id="playerColorPreviewHex">#E74C3C</span>
+            </span>
+            <span class="color-preview-state">实时预览</span>
+          </div>
+          <div class="color-conflict" id="playerColorConflict" role="status" aria-live="polite" style="display:none"></div>
+          <div class="color-section-label">预设颜色</div>
+          <div id="playerColorPresets" class="color-presets" role="group" aria-label="预设玩家颜色"></div>
+          <div class="color-section-label">自定义颜色</div>
+          <div class="color-custom">
+            <input type="color" id="playerColorPicker" aria-label="用色盘选择玩家颜色">
+            <input type="text" id="playerColorHex" maxlength="7" placeholder="#RRGGBB"
+              aria-label="输入颜色代码" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="color-invalid" id="playerColorInvalid" role="alert" style="display:none">请输入有效的 #RRGGBB 颜色</div>
         </div>
       </div>
       <div class="form-row"><label>类型<button type="button" class="hint-btn" onclick="openHint('ai-type')"
@@ -1541,6 +1555,9 @@
     </div>
     <button type="button" id="skipChainBtn" onclick="chainSkipAll=true">跳过动画</button>
   </div>
+
+  <!-- 开始游戏转场光效：独立 fixed 层，不参与布局/滚动 -->
+  <div id="fxOverlay" class="fx-overlay" aria-hidden="true"><span></span><span></span><span></span></div>
 
   <!-- Pause Overlay -->
   <div id="pauseOverlay" class="settlement" style="display:none !important;z-index:998">

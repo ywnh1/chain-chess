@@ -13,6 +13,12 @@ const kb=(Buffer.byteLength(h,"utf-8")/1024).toFixed(1);
 // 解一次，否则更新弹窗里的更新说明全是乱码（曾如此）。
 if(/JSON\.parse\(atob\(/.test(h)) e.push("index.html 还在用裸 atob 解 base64：更新弹窗会乱码");
 if(!/function b64ToUtf8/.test(h)) e.push("index.html 缺少 b64ToUtf8");
+if(!/<body class="entry-fx">/.test(h)) e.push("index.html 缺少欢迎页链式入场标记");
+if(!h.includes('id="fxOverlay"')) e.push("index.html 缺少转场光效层");
+if(!/id="welcomeStartBtn"[^>]*onclick="startSetupWithFx\(this\)"/.test(h))
+  e.push("index.html 的欢迎页开始按钮没有接入链式转场");
+if(!/id="startGameBtn"[^>]*onclick="startUnifiedGame\(this\)"/.test(h))
+  e.push("index.html 的开始游戏按钮没有接入链爆转场");
 // 引用一致性：index.html 里的 openHint('key') 与 screen id 必须在 app.js 中有定义
 const appJs=readFileSync(resolve(import.meta.dirname,"public/app.js"),"utf-8");
 const hintsBlock=appJs.slice(appJs.indexOf("const HINTS = {"),appJs.indexOf("/** 打开说明弹窗"));
@@ -51,6 +57,11 @@ if(/<a[^>]+target="_blank"/.test(h))e.push('index.html 还有 target="_blank" �
   const docsHtmlPath = resolve(import.meta.dirname, "..", "docs", "index.html");
   if (existsSync(docsHtmlPath)) {
     const dh = readFileSync(docsHtmlPath, "utf-8");
+    if(!/<body class="entry-fx">/.test(dh)) e.push("docs/index.html 缺少欢迎页链式入场标记");
+    if(!/id="welcomeStartBtn"[^>]*onclick="startSetupWithFx\(this\)"/.test(dh))
+      e.push("docs/index.html 的欢迎页开始按钮没有接入链式转场");
+    if(!/id="startGameBtn"[^>]*onclick="startUnifiedGame\(this\)"/.test(dh))
+      e.push("docs/index.html 的开始游戏按钮没有接入链爆转场");
     const stripLan = (s) => {
       const i = s.indexOf("<!-- LAN Multiplayer Screen -->");
       if (i < 0) return s;

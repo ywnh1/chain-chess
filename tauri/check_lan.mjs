@@ -418,6 +418,7 @@ function makeSandbox(role, peerId = null, port = 43210) {
       cells = board.map(row=>row.map(()=>({style:{},classList:{add(){},remove(){}}})));
     };
     const show=()=>{}; const renderPlayerBar=()=>{};
+    const playStartFx=()=>{};
     const updateFastFinishBtn=()=>{}; const exitGame=()=>{ gameMode=null; };
     const hasPieces=(p,b)=>b.some(r=>r.some(c=>c.owner===p));
     const isInRestrictedZone=()=>false;

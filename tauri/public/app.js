@@ -83,6 +83,8 @@ function initOrbs(){
   });
 }
 initOrbs();
+/* 欢迎页的链式入场只在冷启动播放一次；body.entry-fx 在 HTML 里预置，避免首屏闪动。 */
+setTimeout(function(){try{document.body.classList.remove('entry-fx')}catch(e){}},1200);
 // 外观设置：背景光球开关。默认不渲染（CSS 隐藏），设置读取后按需加 orbs-on，
 // 关闭时整层不显示，10 个模糊层的动画与合成开销一并停掉。
 function applyOrbs(){
@@ -2269,6 +2271,7 @@ function lanHostStart(){
 }
 function lanBeginGame(cfg){
   if(!cfg || !cfg.maxPlayers) return;
+  playStartFx(document.getElementById('lanStartBtn'),'game');
   clearSavedGameState();
   resetRoundHistory();
   undoStack = [];
@@ -8039,6 +8042,150 @@ let playerConfigs=[];
 let editingPlayerIdx=-1;
 // 使用已有的 COLOR_NAMES 常量
 let _editingPlayerColor=COLORS[0];
+let _colorEditingIdx=-1;
+const COLOR_CONFLICT_DELTA=20;
+const COLOR_SEVERE_DELTA=8;
+const COLOR_SUGGESTIONS=[
+  '#E74C3C','#F39C12','#F1C40F','#2ECC71','#1ABC9C','#3498DB','#9B59B6','#E91E63',
+  '#FF6B6B','#FF9F43','#FECA57','#1DD1A1','#00D2D3','#54A0FF','#5F27CD','#FF6B81',
+  '#A3CB38','#009432','#1289A7','#0652DD','#9980FA','#EE5A24','#C23616','#7D5FFF'
+];
+
+function hexToLab(hex){
+  const c=normalizeHexColor(hex);
+  if(!c)return null;
+  const conv=function(u){
+    u=u/255;
+    return u<=0.04045?u/12.92:Math.pow((u+0.055)/1.055,2.4);
+  };
+  const r=conv(parseInt(c.slice(1,3),16));
+  const g=conv(parseInt(c.slice(3,5),16));
+  const b=conv(parseInt(c.slice(5,7),16));
+  const x=(r*0.4124+g*0.3576+b*0.1805)/0.95047;
+  const y=(r*0.2126+g*0.7152+b*0.0722);
+  const z=(r*0.0193+g*0.1192+b*0.9505)/1.08883;
+  const f=function(t){return t>0.008856?Math.cbrt(t):(7.787*t+16/116)};
+  const fx=f(x),fy=f(y),fz=f(z);
+  return [116*fy-16,500*(fx-fy),200*(fy-fz)];
+}
+function colorDeltaE(a,b){
+  const la=hexToLab(a),lb=hexToLab(b);
+  if(!la||!lb)return Infinity;
+  return Math.sqrt(Math.pow(la[0]-lb[0],2)+Math.pow(la[1]-lb[1],2)+Math.pow(la[2]-lb[2],2));
+}
+function colorNameForHex(hex){
+  const i=COLORS.indexOf(normalizeHexColor(hex));
+  return i>=0?COLOR_NAMES[i]:'';
+}
+function otherPlayerColorInfos(idx){
+  const out=[];
+  if(_inGameSettingsMode){
+    const colors=normalizePlayerColors(_playerColors,maxPlayers);
+    for(let p=0;p<maxPlayers;p++){
+      if(p===idx)continue;
+      out.push({
+        player:p,
+        name:(_colorNames&&_colorNames[p])||(aiPlayers.has(p)?'AI '+(p+1):'玩家 '+(p+1)),
+        color:colors[p],
+      });
+    }
+  }else if(typeof playerConfigs!=='undefined'){
+    for(let p=0;p<playerConfigs.length;p++){
+      if(p===idx)continue;
+      const cfg=playerConfigs[p]||{};
+      out.push({
+        player:p,
+        name:cfg.name||('玩家 '+(p+1)),
+        color:normalizeHexColor(cfg.color)||COLORS[p%COLORS.length],
+      });
+    }
+  }
+  return out;
+}
+function colorConflictInfo(color,idx){
+  const curLab=hexToLab(color);
+  if(!curLab)return {nearest:null,near:[],all:[]};
+  const all=otherPlayerColorInfos(idx).map(function(o){
+    const d=colorDeltaE(color,o.color);
+    return {player:o.player,name:o.name,color:o.color,delta:d};
+  }).filter(function(o){return Number.isFinite(o.delta)}).sort(function(a,b){return a.delta-b.delta});
+  return {nearest:all[0]||null,near:all.filter(function(o){return o.delta<=COLOR_CONFLICT_DELTA}),all:all};
+}
+function findColorSuggestions(count,color,idx){
+  const info=colorConflictInfo(color,idx);
+  const curLab=hexToLab(color);
+  const list=[];
+  for(const raw of COLOR_SUGGESTIONS){
+    const c=normalizeHexColor(raw);
+    if(!c||c===normalizeHexColor(color))continue;
+    const lab=hexToLab(c);
+    if(!lab)continue;
+    let min=100;
+    for(const o of (info.all||[])){
+      const d=colorDeltaE(c,o.color);
+      if(Number.isFinite(d)&&d<min)min=d;
+    }
+    const cur=curLab?colorDeltaE(c,color):100;
+    list.push({color:c,min:min,cur:cur});
+  }
+  list.sort(function(a,b){return (b.min-a.min)||(b.cur-a.cur)});
+  const picked=[];
+  for(const x of list){
+    if(picked.length>=count)break;
+    if(x.min>COLOR_CONFLICT_DELTA&&x.cur>12)picked.push(x.color);
+  }
+  if(picked.length<count){
+    for(const x of list){
+      if(picked.length>=count)break;
+      if(!picked.includes(x.color))picked.push(x.color);
+    }
+  }
+  return picked;
+}
+function updateColorPreview(){
+  const c=normalizeHexColor(_editingPlayerColor)||COLORS[0];
+  const dot=document.getElementById('playerColorPreviewDot');
+  const name=document.getElementById('playerColorPreviewName');
+  const hex=document.getElementById('playerColorPreviewHex');
+  const nameInput=document.getElementById('playerNameInput');
+  let label=nameInput?nameInput.value.trim():'';
+  if(!label&&_inGameSettingsMode&&_colorNames&&_colorNames[_colorEditingIdx])label=_colorNames[_colorEditingIdx];
+  if(!label)label='玩家 '+(_colorEditingIdx+1);
+  if(dot)dot.style.background=c;
+  if(name)name.textContent=label;
+  if(hex)hex.textContent=c;
+}
+function updateColorConflictPanel(){
+  const box=document.getElementById('playerColorConflict');
+  if(!box)return;
+  const info=colorConflictInfo(_editingPlayerColor,_colorEditingIdx);
+  if(!info.nearest||!info.near.length){
+    box.style.display='none';box.innerHTML='';box.className='color-conflict';
+    return;
+  }
+  const nearest=info.near[0];
+  const severe=nearest.delta<=COLOR_SEVERE_DELTA;
+  const colorName=colorNameForHex(nearest.color);
+  const otherText=(colorName?colorName+' ':'')+nearest.color;
+  const more=info.near.length>1?' 另有 '+(info.near.length-1)+' 位玩家颜色也接近。':'';
+  const suggestions=findColorSuggestions(3,_editingPlayerColor,_colorEditingIdx);
+  const sugg= suggestions.map(function(c){
+    return '<button type="button" class="color-suggest-btn" onclick="setEditingPlayerColor(\''+c+'\',\'suggest\')" title="使用 '+c+'"><span class="color-suggest-dot" style="background:'+c+'"></span>'+c+'</button>';
+  }).join('');
+  box.className='color-conflict'+(severe?' severe':'');
+  box.innerHTML=
+    '<div class="color-conflict-head"><span class="color-conflict-icon">!</span><div class="color-conflict-body">'+
+      '<div class="color-conflict-title">与「'+escapeHtml(nearest.name)+'」的颜色'+(severe?'几乎相同':'太接近')+'</div>'+
+      '<div class="color-conflict-desc">色差 ΔE '+nearest.delta.toFixed(1)+'，低于清晰区分阈值。对方是 '+escapeHtml(otherText)+'。棋子和爆炸轨迹在棋盘上不易区分，建议换用区分度更高的颜色。'+more+'</div>'+
+      '<div class="color-conflict-compare"><span class="color-conflict-swatch" style="background:'+normalizeHexColor(_editingPlayerColor)+'"></span><span class="color-conflict-note">当前</span><span class="color-conflict-swatch" style="background:'+nearest.color+'"></span><span class="color-conflict-note">'+escapeHtml(nearest.name)+'</span></div>'+
+      (sugg?'<div class="color-conflict-suggest"><span class="color-conflict-suggest-label">建议换用</span>'+sugg+'</div>':'')+
+    '</div></div>';
+  box.style.display='block';
+}
+function updateColorEditor(){
+  updateColorPreview();
+  updateColorConflictPanel();
+}
 
 function renderPlayerColorPresets(selected){
   const box=document.getElementById('playerColorPresets');
@@ -8062,39 +8209,66 @@ function setEditingPlayerColor(value,source){
   _editingPlayerColor=c;
   const picker=document.getElementById('playerColorPicker');
   const hex=document.getElementById('playerColorHex');
+  const invalid=document.getElementById('playerColorInvalid');
   if(picker&&source!=='picker')picker.value=c;
-  if(hex&&source!=='hex'){hex.value=c;hex.classList.remove('player-color-invalid')}
+  if(hex){
+    if(source!=='hex')hex.value=c;
+    hex.classList.remove('player-color-invalid');
+  }
+  if(invalid)invalid.style.display='none';
   renderPlayerColorPresets(c);
+  updateColorEditor();
 }
 function initPlayerColorControls(idx,color){
+  _colorEditingIdx=idx;
   _editingPlayerColor=normalizeHexColor(color)||COLORS[idx%COLORS.length];
   const picker=document.getElementById('playerColorPicker');
   const hex=document.getElementById('playerColorHex');
+  const invalid=document.getElementById('playerColorInvalid');
   if(picker)picker.value=_editingPlayerColor;
   if(hex){hex.value=_editingPlayerColor;hex.classList.remove('player-color-invalid')}
+  if(invalid)invalid.style.display='none';
   renderPlayerColorPresets(_editingPlayerColor);
+  updateColorEditor();
   if(picker)picker.oninput=function(){setEditingPlayerColor(this.value,'picker')};
   if(hex){
     hex.oninput=function(){
+      const raw=this.value.trim();
       const c=normalizeHexColor(this.value);
-      this.classList.toggle('player-color-invalid',!c);
+      const bad=!!raw&&!c;
+      this.classList.toggle('player-color-invalid',bad);
+      const inv=document.getElementById('playerColorInvalid');
+      if(inv)inv.style.display=bad?'block':'none';
       if(c)setEditingPlayerColor(c,'hex');
     };
   }
+  const nameInput=document.getElementById('playerNameInput');
+  if(nameInput)nameInput.oninput=updateColorPreview;
 }
 function readPlayerColorFromModal(){
   const hex=document.getElementById('playerColorHex');
   const raw=hex?hex.value.trim():'';
+  const invalid=document.getElementById('playerColorInvalid');
   if(raw){
     const c=normalizeHexColor(raw);
     if(!c){
       if(hex){hex.classList.add('player-color-invalid');hex.focus();}
+      if(invalid)invalid.style.display='block';
       showMsg('颜色格式无效，请输入 #RRGGBB','error');
       return null;
     }
+    if(invalid)invalid.style.display='none';
     return c;
   }
+  if(invalid)invalid.style.display='none';
   return normalizeHexColor(_editingPlayerColor);
+}
+function confirmColorConflict(color){
+  const info=colorConflictInfo(color,_colorEditingIdx);
+  if(info.nearest&&info.nearest.delta<=COLOR_SEVERE_DELTA){
+    return window.confirm('与「'+info.nearest.name+'」的颜色几乎相同，仍要使用吗？');
+  }
+  return true;
 }
 
 function openPlayerModal(idx){
@@ -8178,6 +8352,7 @@ function saveInGamePlayerConfig(){
   var newEvalKind=readEvalToggle(document.getElementById('playerEvalToggle'),evalKindOf(aiConfigs[idx]));
   var newColor=readPlayerColorFromModal();
   if(!newColor)return;
+  if(!confirmColorConflict(newColor))return;
   if(newType==='human'){
     if(aiPlayers.has(idx)){
       aiPlayers.delete(idx);
@@ -8210,6 +8385,7 @@ function savePlayerConfig(){
   const cfg=playerConfigs[editingPlayerIdx];
   const newColor=readPlayerColorFromModal();
   if(!newColor)return;
+  if(!confirmColorConflict(newColor))return;
   cfg.name=document.getElementById('playerNameInput').value.trim();
   cfg.color=newColor;
   var selBtn=document.querySelector('#playerTypeBtns .am-btn.selected');
@@ -8516,7 +8692,43 @@ function setupLobbySync(){
   setTimeout(generatePlayerConfigs,10);
 }
 
-function startUnifiedGame(){
+function prefersReducedMotion(){
+  try{return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)}catch(e){return false}
+}
+let _startFxTimer=0;
+function playStartFx(originEl,mode){
+  try{
+    if(prefersReducedMotion())return;
+    const overlay=document.getElementById('fxOverlay');
+    const rect=originEl&&originEl.getBoundingClientRect?originEl.getBoundingClientRect():null;
+    const x=rect&&rect.width?rect.left+rect.width/2:(window.innerWidth||0)/2;
+    const y=rect&&rect.height?rect.top+rect.height/2:(window.innerHeight||0)/2;
+    if(overlay){
+      overlay.style.setProperty('--fx-x',x+'px');
+      overlay.style.setProperty('--fx-y',y+'px');
+      overlay.classList.remove('run','light');
+      void overlay.offsetWidth;
+      if(mode!=='game')overlay.classList.add('light');
+      overlay.classList.add('run');
+    }
+    if(mode==='game'){
+      document.body.classList.remove('game-start-fx');
+      void document.body.offsetWidth;
+      document.body.classList.add('game-start-fx');
+    }
+    if(_startFxTimer)clearTimeout(_startFxTimer);
+    _startFxTimer=setTimeout(function(){
+      try{document.body.classList.remove('game-start-fx')}catch(e){}
+      if(overlay)overlay.classList.remove('run','light');
+    },1100);
+  }catch(e){}
+}
+function startSetupWithFx(btn){
+  playStartFx(btn,'setup');
+  Router.navigate('gameSetup');
+}
+function startUnifiedGame(originBtn){
+  playStartFx(originBtn,'game');
   const cnt=getSel('setupPlayersGroup')||2;
   // 随机棋盘：点「开始游戏」这一下才真正生成，每次都不一样
   const bd=(currentShapeMode()==='random')?makeRandomShape(cnt,true):readSetupBoard();

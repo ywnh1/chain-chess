@@ -385,7 +385,7 @@ function grab(startMarker, endMarker) {
   const loadSrc = grab("function loadGameFromState(", "// ─── 已保存游戏状态管理");
   if (!/if\(gameHistory\.length===0\)\{\s*recordHistory\(\)/.test(loadSrc))
     errs.push("读档：已恢复历史时不该再无条件追加一帧");
-  const setupSrc = grab("function startUnifiedGame(){", "function startLocalFromSetup");
+  const setupSrc = grab("function startUnifiedGame(originBtn){", "function startLocalFromSetup");
   if (!/gameCount=\(gameCount\|\|0\)\+1/.test(setupSrc))
     errs.push("开局：从配置页开新局也要递增 gameCount");
   const exitSrc = grab("function exitGame(){", "/* ==================== ABOUT");
@@ -1041,6 +1041,44 @@ function grab(startMarker, endMarker) {
   if (!appJs.includes("统计与排名 →")) errs.push("历史概览：缺少「统计与排名 →」入口");
 }
 
+/* ═══════ 颜色区分度与链爆转场 ═══════ */
+{
+  const norm = grab("function normalizeHexColor(", "/// 补齐人数并校验颜色");
+  const distFns = grab("function hexToLab(", "function colorNameForHex(");
+  const api = new Function(norm + distFns + "\nreturn {colorDeltaE};")();
+  if (api.colorDeltaE("#3498DB", "#3498DB") !== 0)
+    errs.push("颜色区分度：相同颜色距离应为 0");
+  if (api.colorDeltaE("#3498DB", "#3A9EDD") >= 20)
+    errs.push("颜色区分度：近似蓝色应被判定为区分度不足");
+  if (api.colorDeltaE("#F39C12", "#F1C40F") <= 20)
+    errs.push("颜色区分度：默认调色板里的黄/橙不应被误报冲突");
+  const colorConst = grab("const COLOR_CONFLICT_DELTA=", "function hexToLab(");
+  const colorSrc = grab("function otherPlayerColorInfos(", "function updateColorPreview(");
+  const conflictApi = new Function(
+    "const _inGameSettingsMode=false;\n" +
+    "const playerConfigs=[{color:'#3498DB'},{color:'#F1C40F'}];\n" +
+    "const COLORS=['#E74C3C','#F1C40F','#3498DB','#2ECC71','#9B59B6','#E91E63','#1ABC9C','#F39C12','#8B5E3C','#5D6D7E'];\n" +
+    colorConst + norm + distFns + colorSrc +
+    "\nreturn {colorConflictInfo,findColorSuggestions};"
+  )();
+  const conflict = conflictApi.colorConflictInfo("#3498DB", 1);
+  if (!conflict.nearest || conflict.nearest.player !== 0 || conflict.nearest.delta !== 0)
+    errs.push("颜色编辑：复选到其他玩家已有颜色时应定位到该玩家");
+  const suggested = conflictApi.findColorSuggestions(3, "#3498DB", 1);
+  if (suggested.length !== 3) errs.push("颜色编辑：应给出 3 个替代色");
+  for (const c of suggested) {
+    const info = conflictApi.colorConflictInfo(c, 1);
+    if (info.nearest && info.nearest.delta <= 20)
+      errs.push("颜色编辑：推荐替代色仍与其他玩家颜色过近: " + c);
+  }
+  if (!/function findColorSuggestions\(/.test(appJs) || !/function confirmColorConflict\(/.test(appJs))
+    errs.push("颜色编辑：缺少推荐色/软确认逻辑");
+  if (!/function playStartFx\(/.test(appJs) || !/function startSetupWithFx\(/.test(appJs))
+    errs.push("转场：缺少链爆/欢迎页开始转场逻辑");
+  if (!/function startUnifiedGame\(originBtn\)/.test(appJs) || !/prefersReducedMotion\(\)/.test(appJs))
+    errs.push("转场：开始游戏没有接入转场，或没有减弱动态效果降级");
+}
+
 /* ═══════ 胜利规则：引擎判出的胜者必须真的用上 ═══════
  *
  * 用户报过：选了「棋子数碾压 / 点数碾压」，打到底也不结束。
@@ -1194,8 +1232,14 @@ function grab(startMarker, endMarker) {
     for (const sel of [
       "#cheatBtn{", ".cheat-modal{", ".cheat-warn{", ".cheat-player{", ".cheat-act{",
       "body.fixed-page{", "#history-rank.screen", ".history-overview{", ".ho-link{", ".hr-card{",
+      ".hr-metric{", ".color-card{", ".color-conflict{", ".color-suggest-btn{",
+      "body.entry-fx", "body.game-start-fx", ".fx-overlay{", ".fx-overlay.run{",
     ]) {
       if (!css.includes(sel)) errs.push("样式：" + name + " 缺少 " + sel);
+    }
+    if (!/\.hr-metric \.hr-num\{[^}]*text-align:center/.test(css) ||
+        !/\.hr-label\{[^}]*text-align:center/.test(css)) {
+      errs.push("样式：" + name + " 的统计指标数字/标签没有统一居中");
     }
   }
 }
