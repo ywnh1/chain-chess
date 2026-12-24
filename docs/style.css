@@ -2328,8 +2328,8 @@ body.fixed-page{
 
 /* ═══════ 链爆转场（方案 C：链式点亮 → 炸开扩散） ═══════ */
 @keyframes chainNodeIn{
-  0%{opacity:0;transform:translateY(10px) scale(.97)}
-  70%{opacity:1;transform:translateY(0) scale(1)}
+  0%{opacity:0;transform:translateY(26px) scale(.9)}
+  60%{opacity:1;transform:translateY(-2px) scale(1.02)}
   100%{opacity:1;transform:none}
 }
 @keyframes entryRing{
@@ -2338,17 +2338,17 @@ body.fixed-page{
   100%{opacity:0;transform:scale(1.24)}
 }
 @keyframes gameBoardIn{
-  0%{opacity:0;transform:scale(.97)}
+  0%{opacity:0;transform:scale(.94)}
   100%{opacity:1;transform:none}
 }
 @keyframes gamePlayerBarIn{
-  0%{opacity:0;transform:translateY(6px)}
+  0%{opacity:0;transform:translateY(10px)}
   100%{opacity:1;transform:none}
 }
 @keyframes fxRing{
-  0%{opacity:.85;transform:scale(.15)}
-  70%{opacity:.35}
-  100%{opacity:0;transform:scale(8)}
+  0%{opacity:.95;transform:scale(.15)}
+  70%{opacity:.4}
+  100%{opacity:0;transform:scale(9)}
 }
 @keyframes fxDot{
   0%{opacity:.95;transform:scale(.3)}
@@ -2362,18 +2362,18 @@ body.fixed-page{
 .fx-overlay span{
   position:absolute;left:var(--fx-x,50%);top:var(--fx-y,50%);
   width:150px;height:150px;margin:-75px 0 0 -75px;border-radius:50%;
-  border:1px solid rgba(240,179,75,.7);
-  box-shadow:0 0 28px rgba(240,179,75,.22);
+  border:2px solid rgba(240,179,75,.78);
+  box-shadow:0 0 30px rgba(240,179,75,.28);
   transform:scale(.15);opacity:0;
-  animation:fxRing 620ms var(--ease-out-ui) both;
+  animation:fxRing 720ms var(--ease-out-ui) both;
 }
 .fx-overlay span:nth-child(2){
-  animation-delay:80ms;border-color:rgba(95,195,195,.6);
-  box-shadow:0 0 28px rgba(95,195,195,.2);
+  animation-delay:90ms;border-color:rgba(95,195,195,.68);
+  box-shadow:0 0 30px rgba(95,195,195,.24);
 }
 .fx-overlay span:nth-child(3){
-  animation-delay:160ms;border-color:rgba(200,140,240,.55);
-  box-shadow:0 0 28px rgba(200,140,240,.18);
+  animation-delay:180ms;border-color:rgba(200,140,240,.62);
+  box-shadow:0 0 30px rgba(200,140,240,.22);
 }
 .fx-overlay.light span:nth-child(n+2){display:none}
 .fx-overlay.run::after{
@@ -2385,32 +2385,139 @@ body.fixed-page{
   animation:fxDot 360ms ease-out both;
 }
 @media (prefers-reduced-motion:no-preference){
+  body.entry-pending #welcome .welcome-content > *{
+    opacity:0;transform:translateY(26px) scale(.9);
+  }
   body.entry-fx #welcome .logo{position:relative}
   body.entry-fx #welcome .logo::after{
-    content:'';position:absolute;inset:-12px;border-radius:26px;
-    border:1px solid rgba(240,179,75,.5);pointer-events:none;
+    content:'';position:absolute;inset:-16px;border-radius:28px;
+    border:2px solid rgba(240,179,75,.55);pointer-events:none;
     opacity:0;
-    animation:entryRing 720ms var(--ease-out-ui) 80ms backwards;
+    animation:entryRing 820ms var(--ease-out-ui) 120ms backwards;
   }
   body.entry-fx #welcome .logo,
   body.entry-fx #welcome .tagline,
   body.entry-fx #welcome .start-btn,
   body.entry-fx #welcome .lan-btn,
   body.entry-fx #welcome .welcome-footer{
-    animation:chainNodeIn 460ms var(--ease-out-ui) backwards;
+    animation:chainNodeIn 620ms var(--ease-out-ui) backwards;
   }
-  body.entry-fx #welcome .logo{animation-delay:100ms}
-  body.entry-fx #welcome .tagline{animation-delay:180ms}
-  body.entry-fx #welcome .start-btn{animation-delay:260ms}
-  body.entry-fx #welcome .lan-btn{animation-delay:330ms}
-  body.entry-fx #welcome .welcome-footer{animation-delay:400ms}
+  body.entry-fx #welcome .logo{animation-delay:120ms}
+  body.entry-fx #welcome .tagline{animation-delay:280ms}
+  body.entry-fx #welcome .start-btn{animation-delay:420ms}
+  body.entry-fx #welcome .lan-btn{animation-delay:520ms}
+  body.entry-fx #welcome .welcome-footer{animation-delay:620ms}
   body.game-start-fx #game .board-wrap{
-    animation:gameBoardIn 520ms var(--ease-out-ui) 120ms backwards;
+    animation:gameBoardIn 600ms var(--ease-out-ui) 140ms backwards;
   }
   body.game-start-fx #game .player-bar{
-    animation:gamePlayerBarIn 420ms var(--ease-out-ui) 180ms backwards;
+    animation:gamePlayerBarIn 480ms var(--ease-out-ui) 220ms backwards;
   }
 }
 @media (prefers-reduced-motion:reduce){
+  body.entry-pending #welcome .welcome-content > *{opacity:1;transform:none}
   .fx-overlay{display:none!important}
+}
+
+/* ═══════ 自定义取色器（替代系统原生弹窗） ═══════ */
+.color-open-btn{
+  display:inline-flex;align-items:center;gap:6px;flex:none;
+  min-height:38px;padding:0 10px;border:1px solid var(--glass-border);
+  border-radius:12px;background:var(--glass-w-06);color:var(--text);
+  font:inherit;font-size:.7rem;font-weight:600;cursor:pointer;touch-action:manipulation;
+}
+.color-open-btn:active{transform:scale(.97)}
+.color-open-ring{
+  width:20px;height:20px;border-radius:50%;flex:none;
+  background:conic-gradient(#ff4d4d,#ffd93d,#4dff88,#4dd2ff,#7b61ff,#ff4dd2,#ff4d4d);
+  box-shadow:inset 0 0 0 2px rgba(0,0,0,.16),0 0 0 1px rgba(255,255,255,.25);
+}
+.color-picker-modal{z-index:1002}
+.color-picker-inner{max-width:360px;width:92vw;padding:22px 20px 18px}
+.color-picker-inner h3{margin-bottom:14px}
+.cp-preview-row{display:flex;align-items:center;gap:10px;margin:0 0 12px}
+.cp-preview-swatch{
+  width:44px;height:44px;border-radius:50%;flex:none;background:#E74C3C;
+  border:2px solid rgba(255,255,255,.75);
+  box-shadow:0 0 0 1px rgba(0,0,0,.28),0 6px 18px rgba(0,0,0,.28);
+}
+.cp-preview-meta{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cp-preview-meta strong{font-size:.9rem;font-weight:650;color:var(--text);letter-spacing:.5px;font-variant-numeric:tabular-nums}
+.cp-preview-meta span{font-size:.7rem;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cp-picker-body{display:flex;flex-direction:column;gap:10px}
+.cp-sv{
+  position:relative;width:100%;height:170px;border-radius:14px;overflow:hidden;
+  cursor:crosshair;touch-action:none;border:1px solid var(--glass-w-10);
+  background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,#f00);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.04);
+  user-select:none;-webkit-user-select:none;
+}
+.cp-sv:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.cp-sv-thumb{
+  position:absolute;left:100%;top:0;width:18px;height:18px;border-radius:50%;
+  border:2px solid #fff;box-shadow:0 1px 6px rgba(0,0,0,.55);
+  transform:translate(-50%,-50%);pointer-events:none;
+}
+.cp-hue-wrap input[type="range"]{
+  -webkit-appearance:none;appearance:none;width:100%;height:14px;padding:0;margin:0;
+  border-radius:999px;border:1px solid var(--glass-w-10);outline:none;
+  background:linear-gradient(90deg,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);
+}
+.cp-hue-wrap input[type="range"]::-webkit-slider-thumb{
+  -webkit-appearance:none;width:22px;height:22px;border-radius:50%;
+  background:#fff;border:2px solid rgba(0,0,0,.35);
+  box-shadow:0 2px 8px rgba(0,0,0,.45);cursor:pointer;
+}
+.cp-hue-wrap input[type="range"]::-moz-range-thumb{
+  width:20px;height:20px;border-radius:50%;background:#fff;
+  border:2px solid rgba(0,0,0,.35);box-shadow:0 2px 8px rgba(0,0,0,.45);cursor:pointer;
+}
+.cp-hint{font-size:.62rem;color:var(--dim);line-height:1.5;margin:0;text-align:center}
+.cp-fields{display:flex;align-items:flex-end;gap:10px}
+.cp-hex-label{display:flex;flex-direction:column;gap:4px;font-size:.64rem;color:var(--dim);flex:1;min-width:0}
+.cp-hex-label input{
+  width:100%;padding:9px 11px;border:1px solid var(--border);border-radius:10px;
+  background:var(--glass-w-04);color:var(--text);font:inherit;font-size:.82rem;
+  letter-spacing:.5px;text-transform:uppercase;outline:none;
+}
+.cp-hex-label input:focus{border-color:var(--accent);box-shadow:0 0 0 2px rgba(240,179,75,.15)}
+.cp-hex-label input.player-color-invalid{border-color:var(--danger,#ff6060)}
+.cp-rgb{font-size:.62rem;color:var(--dim);white-space:nowrap;padding-bottom:10px;font-variant-numeric:tabular-nums}
+@media (max-width:360px){
+  .color-picker-inner{padding:18px 16px 14px}
+  .cp-sv{height:150px}
+}
+
+/* ═══════ 新手指导聚焦层 ═══════ */
+.tutorial-layer{position:fixed;inset:0;z-index:3000;display:none;pointer-events:none}
+.tutorial-layer.show{display:block}
+.tutorial-veil{position:absolute;inset:0;pointer-events:auto;background:transparent}
+.tutorial-layer.final .tutorial-veil{background:rgba(4,8,18,.72)}
+.tutorial-spotlight{
+  position:absolute;display:none;z-index:1;border-radius:16px;pointer-events:none;
+  box-shadow:0 0 0 9999px rgba(4,8,18,.72),0 0 0 2px rgba(240,179,75,.9),0 0 32px rgba(240,179,75,.35);
+  transition:left .22s ease,top .22s ease,width .22s ease,height .22s ease;
+}
+.tutorial-spotlight.show{display:block}
+.tutorial-tip{
+  position:fixed;z-index:2;left:50%;bottom:calc(16px + env(safe-area-inset-bottom,0px));
+  transform:translateX(-50%);width:min(92vw,460px);max-height:min(52vh,420px);overflow:auto;
+  pointer-events:auto;padding:16px 18px 14px;border-radius:18px;
+  background:var(--surface);border:1px solid var(--glass-w-12);
+  box-shadow:0 16px 50px rgba(0,0,0,.5);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  color:var(--text);transition:top .22s ease,bottom .22s ease;
+}
+.tutorial-tip.at-top{top:calc(14px + env(safe-area-inset-top,0px));bottom:auto}
+.tutorial-tip:focus{outline:none}
+.tutorial-kicker{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:.64rem;color:var(--dim);letter-spacing:.4px}
+.tutorial-badge{display:inline-flex;align-items:center;padding:3px 8px;border-radius:999px;background:rgba(240,179,75,.14);color:var(--accent);font-size:.62rem;font-weight:600}
+.tutorial-tip h3{font-size:1.02rem;line-height:1.35;text-align:left;margin:0 0 6px;color:var(--text)}
+.tutorial-tip p{font-size:.78rem;line-height:1.65;color:var(--text);opacity:.82;margin:0}
+.tutorial-actions{display:flex;gap:8px;margin-top:12px}
+.tutorial-actions .glass-btn{flex:1;min-height:38px;padding:7px 8px;font-size:.74rem}
+.tutorial-actions .glass-btn[disabled]{opacity:.35;pointer-events:none}
+body.tutorial-active #game .top,
+body.tutorial-active #skipChainBtn{display:none}
+@media (prefers-reduced-motion:reduce){
+  .tutorial-spotlight,.tutorial-tip{transition:none}
 }

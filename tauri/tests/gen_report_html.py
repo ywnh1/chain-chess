@@ -324,7 +324,7 @@ def build_pair_cards(rows, cfg, order):
           </table>
         </details>
       </div>''')
-    return '''      <div class="about-card">
+    return f'''      <div class="about-card">
         <h3 style="font-size:1.05rem;margin-bottom:8px">配对明细（A:B，每格 {cfg["games"]} 局）</h3>
         <p style="font-size:.78rem;color:var(--dim);margin:0">点开看每种形状 / 边界 / 阈值下的比分。绿色 = A 占优，红色 = A 落后</p>
       </div>

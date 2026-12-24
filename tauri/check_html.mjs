@@ -13,8 +13,15 @@ const kb=(Buffer.byteLength(h,"utf-8")/1024).toFixed(1);
 // 解一次，否则更新弹窗里的更新说明全是乱码（曾如此）。
 if(/JSON\.parse\(atob\(/.test(h)) e.push("index.html 还在用裸 atob 解 base64：更新弹窗会乱码");
 if(!/function b64ToUtf8/.test(h)) e.push("index.html 缺少 b64ToUtf8");
-if(!/<body class="entry-fx">/.test(h)) e.push("index.html 缺少欢迎页链式入场标记");
+if(!/<body class="entry-pending">/.test(h)) e.push("index.html 缺少欢迎页链式入场标记");
 if(!h.includes('id="fxOverlay"')) e.push("index.html 缺少转场光效层");
+if(!h.includes('id="tutorialLayer"')) e.push("index.html 缺少新手指导聚焦层");
+if(!h.includes('id="colorPickerModal"')) e.push("index.html 缺少应用内取色器");
+if(!h.includes('onclick="openColorPicker()"')) e.push("index.html 缺少应用内调色板入口");
+if(h.includes('id="playerColorPicker"')) e.push("index.html 仍在使用系统原生取色输入");
+if(h.includes('{cfg["games"]}')) e.push("index.html 仍有未展开的报告模板占位符");
+if(!h.includes("startTutorial('settings')")) e.push("index.html 设置页缺少重新体验新手指导入口");
+if(!h.includes("startTutorial('game-config')")) e.push("index.html 游戏配置页缺少重新体验新手指导入口");
 if(!/id="welcomeStartBtn"[^>]*onclick="startSetupWithFx\(this\)"/.test(h))
   e.push("index.html 的欢迎页开始按钮没有接入链式转场");
 if(!/id="startGameBtn"[^>]*onclick="startUnifiedGame\(this\)"/.test(h))
@@ -57,11 +64,18 @@ if(/<a[^>]+target="_blank"/.test(h))e.push('index.html 还有 target="_blank" �
   const docsHtmlPath = resolve(import.meta.dirname, "..", "docs", "index.html");
   if (existsSync(docsHtmlPath)) {
     const dh = readFileSync(docsHtmlPath, "utf-8");
-    if(!/<body class="entry-fx">/.test(dh)) e.push("docs/index.html 缺少欢迎页链式入场标记");
+    if(!/<body class="entry-pending">/.test(dh)) e.push("docs/index.html 缺少欢迎页链式入场标记");
     if(!/id="welcomeStartBtn"[^>]*onclick="startSetupWithFx\(this\)"/.test(dh))
       e.push("docs/index.html 的欢迎页开始按钮没有接入链式转场");
     if(!/id="startGameBtn"[^>]*onclick="startUnifiedGame\(this\)"/.test(dh))
       e.push("docs/index.html 的开始游戏按钮没有接入链爆转场");
+    if(!dh.includes('id="tutorialLayer"')) e.push("docs/index.html 缺少新手指导聚焦层");
+    if(!dh.includes('id="colorPickerModal"')) e.push("docs/index.html 缺少应用内取色器");
+    if(!dh.includes('onclick="openColorPicker()"')) e.push("docs/index.html 缺少应用内调色板入口");
+    if(dh.includes('id="playerColorPicker"')) e.push("docs/index.html 仍在使用系统原生取色输入");
+    if(dh.includes('{cfg["games"]}')) e.push("docs/index.html 仍有未展开的报告模板占位符");
+    if(!dh.includes("startTutorial('settings')")) e.push("docs/index.html 设置页缺少重新体验新手指导入口");
+    if(!dh.includes("startTutorial('game-config')")) e.push("docs/index.html 游戏配置页缺少重新体验新手指导入口");
     const stripLan = (s) => {
       const i = s.indexOf("<!-- LAN Multiplayer Screen -->");
       if (i < 0) return s;

@@ -37,7 +37,7 @@
   <link rel="stylesheet" href="style.css?v=4.1.5">
 </head>
 
-<body class="entry-fx">
+<body class="entry-pending">
   <!-- 背景彩色光球容器 -->
   <div class="orb-container" aria-hidden="true">
     <div class="orb"></div>
@@ -194,7 +194,9 @@
           <div id="playerColorPresets" class="color-presets" role="group" aria-label="预设玩家颜色"></div>
           <div class="color-section-label">自定义颜色</div>
           <div class="color-custom">
-            <input type="color" id="playerColorPicker" aria-label="用色盘选择玩家颜色">
+            <button type="button" class="color-open-btn" onclick="openColorPicker()">
+              <span class="color-open-ring" aria-hidden="true"></span><span>调色板</span>
+            </button>
             <input type="text" id="playerColorHex" maxlength="7" placeholder="#RRGGBB"
               aria-label="输入颜色代码" autocomplete="off" spellcheck="false">
           </div>
@@ -240,6 +242,41 @@
       <div class="modal-actions">
         <button class="glass-btn" onclick="closePlayerModal()">取消</button>
         <button class="glass-btn primary" onclick="savePlayerConfig()">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 自定义颜色选择器：不使用系统原生取色弹窗，保持应用内统一风格 -->
+  <div id="colorPickerModal" class="modal color-picker-modal">
+    <div class="modal-inner color-picker-inner" role="dialog" aria-modal="true" aria-labelledby="colorPickerTitle">
+      <h3 id="colorPickerTitle">选择颜色</h3>
+      <div class="cp-preview-row">
+        <span class="cp-preview-swatch" id="cpPreviewSwatch"></span>
+        <div class="cp-preview-meta">
+          <strong id="cpPreviewHex">#E74C3C</strong>
+          <span id="cpPreviewName">玩家 1</span>
+        </div>
+      </div>
+      <div class="cp-picker-body">
+        <div class="cp-sv" id="cpSv" role="slider" tabindex="0" aria-label="饱和度与明度">
+          <span class="cp-sv-thumb" id="cpSvThumb"></span>
+        </div>
+        <div class="cp-hue-wrap">
+          <input type="range" id="cpHue" min="0" max="360" step="1" value="0" aria-label="色调">
+        </div>
+        <p class="cp-hint">拖动上方色块调饱和度和明度，下方滑条调色调。</p>
+        <div class="cp-fields">
+          <label class="cp-hex-label">HEX
+            <input type="text" id="cpHex" maxlength="7" placeholder="#RRGGBB" autocomplete="off" spellcheck="false">
+          </label>
+          <span class="cp-rgb" id="cpRgb">RGB 231, 76, 60</span>
+        </div>
+        <div class="color-invalid" id="cpInvalid" role="alert" style="display:none">请输入有效的 #RRGGBB 颜色</div>
+        <div class="color-conflict" id="cpConflict" role="status" aria-live="polite" style="display:none"></div>
+      </div>
+      <div class="modal-actions">
+        <button class="glass-btn" onclick="closeColorPicker(false)">取消</button>
+        <button class="glass-btn primary" onclick="closeColorPicker(true)">使用这个颜色</button>
       </div>
     </div>
   </div>
@@ -473,6 +510,13 @@
         <div class="form-row">
           <label style="flex:1">教学</label>
           <span style="color:var(--dim)">→</span>
+        </div>
+      </div>
+
+      <div class="about-card" style="cursor:pointer" onclick="startTutorial('settings')">
+        <div class="form-row">
+          <label style="flex:1">新手指导</label>
+          <span style="color:var(--dim)">重新体验 →</span>
         </div>
       </div>
 
@@ -874,7 +918,7 @@
         <p style="font-size:.78rem;color:var(--dim);margin:6px 0 0">被判胜分布：策略 1 局</p>
       </div>
       <div class="about-card">
-        <h3 style="font-size:1.05rem;margin-bottom:8px">配对明细（A:B，每格 {cfg["games"]} 局）</h3>
+        <h3 style="font-size:1.05rem;margin-bottom:8px">配对明细（A:B，每格 30 局）</h3>
         <p style="font-size:.78rem;color:var(--dim);margin:0">点开看每种形状 / 边界 / 阈值下的比分。绿色 = A 占优，红色 = A 落后</p>
       </div>
       <div class="about-card">
@@ -1410,6 +1454,13 @@
           改动<strong>立即生效</strong>，不用保存。点「保存」只是把当前这套规则存进预设，方便以后复用；不保存也不影响这一局。棋盘形状、大小、人数在开局页单独选，不存进预设。</p>
       </div>
 
+      <div class="about-card" style="cursor:pointer" onclick="startTutorial('game-config')">
+        <div class="form-row">
+          <label style="flex:1">新手指导</label>
+          <span style="color:var(--dim)">重新体验 →</span>
+        </div>
+      </div>
+
     <div class="form-row"><label>棋盘边界<button type="button" class="hint-btn" onclick="openHint('border-mode')"
           aria-label="棋盘边界说明">!</button></label>
       <div id="borderModeGroup" class="btn-group border-mode-group">
@@ -1558,6 +1609,26 @@
 
   <!-- 开始游戏转场光效：独立 fixed 层，不参与布局/滚动 -->
   <div id="fxOverlay" class="fx-overlay" aria-hidden="true"><span></span><span></span><span></span></div>
+
+  <!-- 新手指导聚焦层：淡出式遮罩 + 目标高亮 + 文字提示 -->
+  <div id="tutorialLayer" class="tutorial-layer" aria-hidden="true">
+    <div class="tutorial-veil"></div>
+    <div class="tutorial-spotlight" id="tutorialSpotlight"></div>
+    <section class="tutorial-tip" id="tutorialTip" role="dialog" aria-modal="true"
+      aria-labelledby="tutorialTitle" tabindex="-1">
+      <div class="tutorial-kicker">
+        <span id="tutorialStepLabel">1 / 7</span>
+        <span class="tutorial-badge">新手指导</span>
+      </div>
+      <h3 id="tutorialTitle">欢迎来到连锁棋</h3>
+      <p id="tutorialText"></p>
+      <div class="tutorial-actions">
+        <button type="button" class="glass-btn" onclick="stopTutorial()">跳过</button>
+        <button type="button" class="glass-btn" id="tutorialPrevBtn" onclick="tutorialPrev()">上一步</button>
+        <button type="button" class="glass-btn primary" id="tutorialNextBtn" onclick="tutorialNext()">下一步</button>
+      </div>
+    </section>
+  </div>
 
   <!-- Pause Overlay -->
   <div id="pauseOverlay" class="settlement" style="display:none !important;z-index:998">

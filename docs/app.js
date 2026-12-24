@@ -87,8 +87,7 @@ function initOrbs(){
   });
 }
 initOrbs();
-/* 欢迎页的链式入场只在冷启动播放一次；body.entry-fx 在 HTML 里预置，避免首屏闪动。 */
-setTimeout(function(){try{document.body.classList.remove('entry-fx')}catch(e){}},1200);
+startEntryFx();
 // 外观设置：背景光球开关。默认不渲染（CSS 隐藏），设置读取后按需加 orbs-on，
 // 关闭时整层不显示，10 个模糊层的动画与合成开销一并停掉。
 function applyOrbs(){
@@ -235,6 +234,7 @@ async function loadSettings(){
     appSettings.cheatDefaultOn=true;
     saveSettings();
   }
+  window._tutorialFirstRun=!appSettings.introSeenVersion;
   settingsLoaded=true;
   applyTheme(appSettings.theme);
   applyOrbs();
@@ -252,6 +252,18 @@ function maybeShowIntro(){
   try{
     const ver=currentAppVersion();
     if(!ver)return;                                // 读不到版本就不打扰
+    if(window._tutorialFirstRun){
+      if(_tutorialActive||tutorialSeen()){
+        appSettings.introSeenVersion=ver;
+        saveSettings();
+      }
+      return;
+    }
+    if(_tutorialActive){
+      appSettings.introSeenVersion=ver;
+      saveSettings();
+      return;
+    }
     if(appSettings.introSeenVersion===ver)return;  // 本版本已经弹过
     appSettings.introSeenVersion=ver;
     delete appSettings.introNeverShow;             // 旧版的「永不显示」标记一并清掉
@@ -2268,6 +2280,7 @@ async function saveGameHistory(winner, mode, aiAlg, aiDp, historyArg){
 }// ─── 保存未完成游戏历史记录（用于异常退出后继续游戏） ───
 async function saveUnfinishedGameHistory(){
   if(!gameMode||gameOver)return;
+  if(gameMode==='tutorial')return;
   // ★ 在 await 之前捕获所有全局变量的快照（避免 exitGame 在 await 期间重置全局变量后读取到空值）
   const _board = board;
   const _size = size;
@@ -2498,6 +2511,7 @@ function loadGameFromState(saved){
 // ─── 已保存游戏状态管理（用于继续游戏） ───
 function saveCurrentGameState(historyOverride){
   if(!gameMode||gameOver)return;
+  if(gameMode==='tutorial')return;
   if(_stateSaveBusy){_stateSaveDirty=true;return;}
   _stateSaveBusy=true;_stateSaveDirty=false;
   // historyOverride 可选：外部传入完整历史（解决刷盘后 gameHistory 不全的问题）
@@ -2569,7 +2583,7 @@ function setupAutoSave(){
     document.addEventListener('visibilitychange', function(){
       if(document.hidden){
         pauseGameClock();
-        if(!gameOver && gameMode && !_unfinishedHistorySaved){
+        if(!gameOver && gameMode && gameMode!=='tutorial' && !_unfinishedHistorySaved){
           _unfinishedHistorySaved = true;
           saveUnfinishedGameHistory();
         }
@@ -2578,7 +2592,7 @@ function setupAutoSave(){
       }
     });
     window.addEventListener('beforeunload', function(){
-      if(!gameOver && gameMode && !_unfinishedHistorySaved){
+      if(!gameOver && gameMode && gameMode!=='tutorial' && !_unfinishedHistorySaved){
         _unfinishedHistorySaved = true;
         saveUnfinishedGameHistory();
       }
@@ -6634,6 +6648,7 @@ let editingPlayerIdx=-1;
 // 使用已有的 COLOR_NAMES 常量
 let _editingPlayerColor=COLORS[0];
 let _colorEditingIdx=-1;
+let _cpColor='#E74C3C',_cpH=0,_cpS=0,_cpV=0,_cpDragging=false,_cpBound=false;
 const COLOR_CONFLICT_DELTA=20;
 const COLOR_SEVERE_DELTA=8;
 const COLOR_SUGGESTIONS=[
@@ -6733,18 +6748,40 @@ function findColorSuggestions(count,color,idx){
   }
   return picked;
 }
+function currentEditingPlayerLabel(){
+  const nameInput=document.getElementById('playerNameInput');
+  let label=(_inGameSettingsMode&&_colorNames&&_colorNames[_colorEditingIdx])||'';
+  if(!label&&nameInput)label=nameInput.value.trim();
+  if(!label)label='玩家 '+(_colorEditingIdx+1);
+  return label;
+}
 function updateColorPreview(){
   const c=normalizeHexColor(_editingPlayerColor)||COLORS[0];
   const dot=document.getElementById('playerColorPreviewDot');
   const name=document.getElementById('playerColorPreviewName');
   const hex=document.getElementById('playerColorPreviewHex');
-  const nameInput=document.getElementById('playerNameInput');
-  let label=nameInput?nameInput.value.trim():'';
-  if(!label&&_inGameSettingsMode&&_colorNames&&_colorNames[_colorEditingIdx])label=_colorNames[_colorEditingIdx];
-  if(!label)label='玩家 '+(_colorEditingIdx+1);
+  const label=currentEditingPlayerLabel();
   if(dot)dot.style.background=c;
   if(name)name.textContent=label;
   if(hex)hex.textContent=c;
+}
+function colorConflictHtml(color,info,mode){
+  const nearest=info.near[0];
+  const severe=nearest.delta<=COLOR_SEVERE_DELTA;
+  const colorName=colorNameForHex(nearest.color);
+  const otherText=(colorName?colorName+' ':'')+nearest.color;
+  const more=info.near.length>1?' 另有 '+(info.near.length-1)+' 位玩家颜色也接近。':'';
+  const suggestions=findColorSuggestions(3,color,_colorEditingIdx);
+  const sugg= suggestions.map(function(c){
+    const call=mode==='picker'?"cpPickColor('"+c+"')":"setEditingPlayerColor('"+c+"','suggest')";
+    return '<button type="button" class="color-suggest-btn" onclick="'+call+'" title="使用 '+c+'"><span class="color-suggest-dot" style="background:'+c+'"></span>'+c+'</button>';
+  }).join('');
+  return '<div class="color-conflict-head"><span class="color-conflict-icon">!</span><div class="color-conflict-body">'+
+      '<div class="color-conflict-title">与「'+escapeHtml(nearest.name)+'」的颜色'+(severe?'几乎相同':'太接近')+'</div>'+
+      '<div class="color-conflict-desc">色差 ΔE '+nearest.delta.toFixed(1)+'，低于清晰区分阈值。对方是 '+escapeHtml(otherText)+'。棋子和爆炸轨迹在棋盘上不易区分，建议换用区分度更高的颜色。'+more+'</div>'+
+      '<div class="color-conflict-compare"><span class="color-conflict-swatch" style="background:'+normalizeHexColor(color)+'"></span><span class="color-conflict-note">当前</span><span class="color-conflict-swatch" style="background:'+nearest.color+'"></span><span class="color-conflict-note">'+escapeHtml(nearest.name)+'</span></div>'+
+      (sugg?'<div class="color-conflict-suggest"><span class="color-conflict-suggest-label">建议换用</span>'+sugg+'</div>':'')+
+    '</div></div>';
 }
 function updateColorConflictPanel(){
   const box=document.getElementById('playerColorConflict');
@@ -6756,21 +6793,8 @@ function updateColorConflictPanel(){
   }
   const nearest=info.near[0];
   const severe=nearest.delta<=COLOR_SEVERE_DELTA;
-  const colorName=colorNameForHex(nearest.color);
-  const otherText=(colorName?colorName+' ':'')+nearest.color;
-  const more=info.near.length>1?' 另有 '+(info.near.length-1)+' 位玩家颜色也接近。':'';
-  const suggestions=findColorSuggestions(3,_editingPlayerColor,_colorEditingIdx);
-  const sugg= suggestions.map(function(c){
-    return '<button type="button" class="color-suggest-btn" onclick="setEditingPlayerColor(\''+c+'\',\'suggest\')" title="使用 '+c+'"><span class="color-suggest-dot" style="background:'+c+'"></span>'+c+'</button>';
-  }).join('');
   box.className='color-conflict'+(severe?' severe':'');
-  box.innerHTML=
-    '<div class="color-conflict-head"><span class="color-conflict-icon">!</span><div class="color-conflict-body">'+
-      '<div class="color-conflict-title">与「'+escapeHtml(nearest.name)+'」的颜色'+(severe?'几乎相同':'太接近')+'</div>'+
-      '<div class="color-conflict-desc">色差 ΔE '+nearest.delta.toFixed(1)+'，低于清晰区分阈值。对方是 '+escapeHtml(otherText)+'。棋子和爆炸轨迹在棋盘上不易区分，建议换用区分度更高的颜色。'+more+'</div>'+
-      '<div class="color-conflict-compare"><span class="color-conflict-swatch" style="background:'+normalizeHexColor(_editingPlayerColor)+'"></span><span class="color-conflict-note">当前</span><span class="color-conflict-swatch" style="background:'+nearest.color+'"></span><span class="color-conflict-note">'+escapeHtml(nearest.name)+'</span></div>'+
-      (sugg?'<div class="color-conflict-suggest"><span class="color-conflict-suggest-label">建议换用</span>'+sugg+'</div>':'')+
-    '</div></div>';
+  box.innerHTML=colorConflictHtml(_editingPlayerColor,info,'player');
   box.style.display='block';
 }
 function updateColorEditor(){
@@ -6860,6 +6884,169 @@ function confirmColorConflict(color){
     return window.confirm('与「'+info.nearest.name+'」的颜色几乎相同，仍要使用吗？');
   }
   return true;
+}
+
+function hsvToRgb(h,s,v){
+  h=((h%360)+360)%360;
+  const c=v*s;
+  const x=c*(1-Math.abs((h/60)%2-1));
+  const m=v-c;
+  let r=0,g=0,b=0;
+  if(h<60){r=c;g=x}
+  else if(h<120){r=x;g=c}
+  else if(h<180){g=c;b=x}
+  else if(h<240){g=x;b=c}
+  else if(h<300){r=x;b=c}
+  else{r=c;b=x}
+  return [Math.round((r+m)*255),Math.round((g+m)*255),Math.round((b+m)*255)];
+}
+function hsvToHex(h,s,v){
+  return '#'+hsvToRgb(h,s,v).map(function(x){return x.toString(16).padStart(2,'0')}).join('').toUpperCase();
+}
+function hexToHsv(hex){
+  const c=normalizeHexColor(hex);
+  if(!c)return {h:0,s:0,v:0};
+  const r=parseInt(c.slice(1,3),16)/255;
+  const g=parseInt(c.slice(3,5),16)/255;
+  const b=parseInt(c.slice(5,7),16)/255;
+  const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;
+  let h=0;
+  if(d){
+    if(max===r)h=((g-b)/d)%6;
+    else if(max===g)h=(b-r)/d+2;
+    else h=(r-g)/d+4;
+    h*=60;if(h<0)h+=360;
+  }
+  return {h:h,s:max?d/max:0,v:max};
+}
+function cpRender(updateHexInput){
+  const hex=_cpColor;
+  const sw=document.getElementById('cpPreviewSwatch');
+  const hexText=document.getElementById('cpPreviewHex');
+  const name=document.getElementById('cpPreviewName');
+  const hue=document.getElementById('cpHue');
+  const sv=document.getElementById('cpSv');
+  const thumb=document.getElementById('cpSvThumb');
+  const hexInput=document.getElementById('cpHex');
+  const rgbEl=document.getElementById('cpRgb');
+  if(sw)sw.style.background=hex;
+  if(hexText)hexText.textContent=hex;
+  if(name)name.textContent=currentEditingPlayerLabel();
+  if(hue)hue.value=String(Math.round(_cpH));
+  if(sv)sv.style.background='linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl('+_cpH.toFixed(1)+',100%,50%))';
+  if(thumb){thumb.style.left=(_cpS*100)+'%';thumb.style.top=((1-_cpV)*100)+'%';}
+  if(hexInput&&updateHexInput!==false){hexInput.value=hex;hexInput.classList.remove('player-color-invalid');}
+  const rgb=hsvToRgb(_cpH,_cpS,_cpV);
+  if(rgbEl)rgbEl.textContent='RGB '+rgb.join(', ');
+  if(updateHexInput!==false){
+    const inv=document.getElementById('cpInvalid');
+    if(inv)inv.style.display='none';
+  }
+}
+function cpUpdateConflict(){
+  const box=document.getElementById('cpConflict');
+  if(!box)return;
+  const info=colorConflictInfo(_cpColor,_colorEditingIdx);
+  if(!info.nearest||!info.near.length){
+    box.style.display='none';box.innerHTML='';box.className='color-conflict';
+    return;
+  }
+  const nearest=info.near[0];
+  box.className='color-conflict'+(nearest.delta<=COLOR_SEVERE_DELTA?' severe':'');
+  box.innerHTML=colorConflictHtml(_cpColor,info,'picker');
+  box.style.display='block';
+}
+function cpApplyFromHsv(updateHexInput){
+  _cpColor=hsvToHex(_cpH,_cpS,_cpV);
+  cpRender(updateHexInput);
+  cpUpdateConflict();
+}
+function cpPickColor(hex){
+  const c=normalizeHexColor(hex);
+  if(!c)return;
+  const hsv=hexToHsv(c);
+  _cpH=hsv.h;_cpS=hsv.s;_cpV=hsv.v;_cpColor=c;
+  cpRender(true);
+  cpUpdateConflict();
+}
+function cpPickSv(e){
+  const sv=document.getElementById('cpSv');
+  if(!sv)return;
+  const r=sv.getBoundingClientRect();
+  if(!r.width||!r.height)return;
+  _cpS=Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
+  _cpV=1-Math.max(0,Math.min(1,(e.clientY-r.top)/r.height));
+  cpApplyFromHsv(true);
+}
+function initColorPicker(){
+  if(_cpBound)return;
+  _cpBound=true;
+  const sv=document.getElementById('cpSv');
+  if(sv){
+    sv.addEventListener('pointerdown',function(e){
+      _cpDragging=true;
+      try{sv.setPointerCapture(e.pointerId)}catch(_e){}
+      e.preventDefault();
+      cpPickSv(e);
+    });
+    sv.addEventListener('pointermove',function(e){if(_cpDragging)cpPickSv(e)});
+    sv.addEventListener('pointerup',function(){_cpDragging=false});
+    sv.addEventListener('pointercancel',function(){_cpDragging=false});
+    sv.addEventListener('keydown',function(e){
+      const step=e.shiftKey?0.1:0.03;
+      if(e.key==='ArrowLeft')_cpS=Math.max(0,_cpS-step);
+      else if(e.key==='ArrowRight')_cpS=Math.min(1,_cpS+step);
+      else if(e.key==='ArrowUp')_cpV=Math.min(1,_cpV+step);
+      else if(e.key==='ArrowDown')_cpV=Math.max(0,_cpV-step);
+      else return;
+      e.preventDefault();
+      cpApplyFromHsv(true);
+    });
+    try{
+      window.addEventListener('pointerup',function(){_cpDragging=false});
+      window.addEventListener('pointercancel',function(){_cpDragging=false});
+    }catch(e){}
+  }
+  const hue=document.getElementById('cpHue');
+  if(hue)hue.addEventListener('input',function(){_cpH=parseFloat(this.value)||0;cpApplyFromHsv(true)});
+  const hex=document.getElementById('cpHex');
+  if(hex)hex.addEventListener('input',function(){
+    const raw=this.value.trim();
+    const c=normalizeHexColor(this.value);
+    const bad=!!raw&&!c;
+    this.classList.toggle('player-color-invalid',bad);
+    const inv=document.getElementById('cpInvalid');
+    if(inv)inv.style.display=bad?'block':'none';
+    if(c){
+      const hsv=hexToHsv(c);
+      _cpH=hsv.h;_cpS=hsv.s;_cpV=hsv.v;_cpColor=c;
+      cpRender(false);
+      cpUpdateConflict();
+    }
+  });
+}
+function openColorPicker(){
+  initColorPicker();
+  const hex=normalizeHexColor(_editingPlayerColor)||COLORS[0];
+  const hsv=hexToHsv(hex);
+  _cpH=hsv.h;_cpS=hsv.s;_cpV=hsv.v;_cpColor=hex;
+  cpRender(true);
+  cpUpdateConflict();
+  openModal('colorPickerModal');
+}
+function closeColorPicker(apply){
+  if(apply){
+    const hexInput=document.getElementById('cpHex');
+    const raw=hexInput?hexInput.value.trim():'';
+    if(raw&&!normalizeHexColor(raw)){
+      if(hexInput){hexInput.classList.add('player-color-invalid');hexInput.focus();}
+      const inv=document.getElementById('cpInvalid');
+      if(inv)inv.style.display='block';
+      return;
+    }
+    setEditingPlayerColor(_cpColor,'picker');
+  }
+  closeModal('colorPickerModal');
 }
 
 function openPlayerModal(idx){
@@ -7286,10 +7473,41 @@ function setupLobbySync(){
 function prefersReducedMotion(){
   try{return !!(window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)}catch(e){return false}
 }
+function startEntryFx(){
+  try{
+    if(prefersReducedMotion()){document.body.classList.remove('entry-pending');return;}
+    const begin=function(){document.body.classList.remove('entry-pending');playEntryFx();};
+    const raf=window.requestAnimationFrame||function(fn){return setTimeout(fn,16)};
+    raf(function(){raf(function(){setTimeout(begin,120);});});
+  }catch(e){try{document.body.classList.remove('entry-pending')}catch(_e){}}
+}
+function playEntryFx(){
+  try{
+    const overlay=document.getElementById('fxOverlay');
+    if(overlay){
+      overlay.style.setProperty('--fx-x',((window.innerWidth||0)/2)+'px');
+      overlay.style.setProperty('--fx-y',((window.innerHeight||0)/2)+'px');
+      overlay.classList.remove('run','light');
+      void overlay.offsetWidth;
+      overlay.classList.add('run');
+    }
+    document.body.classList.remove('entry-fx');
+    void document.body.offsetWidth;
+    document.body.classList.add('entry-fx');
+    const token=++_fxToken;
+    setTimeout(function(){
+      try{document.body.classList.remove('entry-fx')}catch(e){}
+      if(token!==_fxToken)return;
+      if(overlay)overlay.classList.remove('run','light');
+    },1800);
+  }catch(e){}
+}
 let _startFxTimer=0;
+let _fxToken=0;
 function playStartFx(originEl,mode){
   try{
     if(prefersReducedMotion())return;
+    const token=++_fxToken;
     const overlay=document.getElementById('fxOverlay');
     const rect=originEl&&originEl.getBoundingClientRect?originEl.getBoundingClientRect():null;
     const x=rect&&rect.width?rect.left+rect.width/2:(window.innerWidth||0)/2;
@@ -7309,6 +7527,7 @@ function playStartFx(originEl,mode){
     }
     if(_startFxTimer)clearTimeout(_startFxTimer);
     _startFxTimer=setTimeout(function(){
+      if(token!==_fxToken)return;
       try{document.body.classList.remove('game-start-fx')}catch(e){}
       if(overlay)overlay.classList.remove('run','light');
     },1100);
@@ -7481,6 +7700,11 @@ function startEveFromSetup(sz,cnt){
 window.addEventListener('popstate',()=>{
   const cur = Router._current;
   let handled = false;  // 标记是否处理了图层/模态（未切换页面）
+
+  if(!handled && _tutorialActive){
+    if(typeof stopTutorial==='function')stopTutorial();
+    handled = true;
+  }
 
   // ── 手动关闭图表预览的 popstate 回弹 ──
   if(window._chartFsManualClose){
@@ -8737,3 +8961,168 @@ function renderAiBenchReport(){
   dbEl('dbAiReport').innerHTML = html;
   showDeviceBenchView('aiReport');
 }
+
+/* ═══════ 首次安装新手指导 ═══════ */
+const TUTORIAL_SEEN_KEY='chainchess:tutorialSeen';
+const TUTORIAL_STEPS=[
+  {target:'#board',title:'这是你的棋盘',text:'每格是一颗棋子，圆点表示点数。你执红棋，对手执蓝棋；先把对方的棋子都同化或清空就赢。'},
+  {target:'.cell[data-i="0"][data-j="4"]',title:'开局第一手',text:'开局还没有棋子时，点空位会放下一颗 1 点棋子。第一颗棋子要避开已有棋子周围太近的位置。'},
+  {target:'.cell[data-i="2"][data-j="2"]',title:'点自己的棋子',text:'有了棋子后，每回合点一下自己的棋子，给它加 1 点。现在这颗是 3 点，圆点越多力量越大。'},
+  {target:'.cell[data-i="2"][data-j="2"]',title:'攒满就会爆炸',text:'默认规则下，一个格子攒满 4 点就会爆炸：自己清空，向上、下、左、右各送出 1 点。'},
+  {target:'.cell[data-i="2"][data-j="1"]',title:'同化与连锁',text:'炸出去的点落到空位会长出新棋子，落到对手棋子上会把它变成你的；如果对方也到了 4 点，会继续爆炸，形成连锁。'},
+  {target:'#playerBar',title:'看顶部状态',text:'顶部显示双方的颜色、点数和当前回合；高亮的标签就是正在行动的一方。'},
+  {target:null,title:'现在可以开始了',text:'基本规则就这些。之后可以在设置或游戏配置里重新体验新手指导，现在去开始一局吧。'}
+];
+let _tutorialActive=false,_tutorialStep=0,_tutorialReturn='gameSetup';
+
+function tutorialSeen(){
+  try{return localStorage.getItem(TUTORIAL_SEEN_KEY)==='1'}catch(e){return false}
+}
+function markTutorialSeen(){
+  try{localStorage.setItem(TUTORIAL_SEEN_KEY,'1')}catch(e){}
+}
+function setupTutorialGame(){
+  board=mkBoard(5,5,null);
+  board[0][0].owner=0;board[0][0].count=1;
+  board[2][2].owner=0;board[2][2].count=3;
+  board[2][1].owner=1;board[2][1].count=3;
+  board[3][3].owner=1;board[3][3].count=1;
+  size=5;cols=5;maxPlayers=2;boardCells=null;curPlayer=0;
+  gameMode='tutorial';gameOver=false;isPaused=false;animating=false;aiThinking=false;fastFinishing=false;
+  aiPlayers=new Set();aiConfigs={};eliminatedPlayers=new Set();
+  eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};
+  maxChainOverall={player:null,length:0};undoStack=[];firstMovePos=null;
+  historyRecordTotal=0;_liveRating=null;
+  _colorNames={0:'你',1:'对手'};_playerColors=['#E74C3C','#3498DB'];
+  borderMode='default';capMode='4';capStyle='one-two';winCondition='last';
+  playerBarMetric='points';cheatEnabled=false;
+  try{if(typeof lanRole!=='undefined')lanRole=null}catch(e){}
+  _aiTurnToken++;
+  clearAiHint();
+  renderBoard(true);
+  renderPlayerBar();
+  try{document.getElementById('msg').textContent='';}catch(e){}
+  try{const po=document.getElementById('pauseOverlay');if(po)po.style.display='none';}catch(e){}
+  try{const ff=document.getElementById('fastFinishBtn');if(ff)ff.style.display='none';}catch(e){}
+  document.body.style.background='';
+}
+function positionTutorialSpotlight(step){
+  const layer=document.getElementById('tutorialLayer');
+  const spot=document.getElementById('tutorialSpotlight');
+  const tip=document.getElementById('tutorialTip');
+  if(!layer||!spot)return;
+  const target=step&&step.target?document.querySelector(step.target):null;
+  const r=target?target.getBoundingClientRect():null;
+  if(!r||!r.width||!r.height){
+    spot.classList.remove('show');
+    layer.classList.add('final');
+    if(tip)tip.classList.remove('at-top');
+    return;
+  }
+  layer.classList.remove('final');
+  const pad=12;
+  const left=Math.max(4,r.left-pad);
+  const top=Math.max(4,r.top-pad);
+  const right=Math.min(window.innerWidth-4,r.right+pad);
+  const bottom=Math.min(window.innerHeight-4,r.bottom+pad);
+  spot.style.left=left+'px';
+  spot.style.top=top+'px';
+  spot.style.width=(right-left)+'px';
+  spot.style.height=(bottom-top)+'px';
+  spot.classList.add('show');
+  if(tip)tip.classList.toggle('at-top',r.top>window.innerHeight*0.55);
+}
+function showTutorialStep(){
+  if(!_tutorialActive)return;
+  const layer=document.getElementById('tutorialLayer');
+  const step=TUTORIAL_STEPS[_tutorialStep];
+  if(!layer||!step)return;
+  layer.classList.add('show');
+  layer.setAttribute('aria-hidden','false');
+  const stepLabel=document.getElementById('tutorialStepLabel');
+  const title=document.getElementById('tutorialTitle');
+  const text=document.getElementById('tutorialText');
+  const prev=document.getElementById('tutorialPrevBtn');
+  const next=document.getElementById('tutorialNextBtn');
+  if(stepLabel)stepLabel.textContent=(_tutorialStep+1)+' / '+TUTORIAL_STEPS.length;
+  if(title)title.textContent=step.title;
+  if(text)text.textContent=step.text;
+  if(prev)prev.disabled=_tutorialStep===0;
+  if(next)next.textContent=_tutorialStep>=TUTORIAL_STEPS.length-1?(_tutorialReturn==='gameSetup'?'去开始游戏':'完成'):'下一步';
+  positionTutorialSpotlight(step);
+  const tip=document.getElementById('tutorialTip');
+  if(tip){try{tip.focus({preventScroll:true})}catch(e){try{tip.focus()}catch(_e){}}}
+}
+function startTutorial(origin){
+  try{
+    if(_tutorialActive)return;
+    const cur=Router._current||'welcome';
+    _tutorialReturn=(origin==='first')?'gameSetup':(origin||cur||'gameSetup');
+    if(_tutorialReturn==='game')_tutorialReturn='gameSetup';
+    setupTutorialGame();
+    markTutorialSeen();
+    try{const ver=currentAppVersion();if(ver&&!appSettings.introSeenVersion){appSettings.introSeenVersion=ver;saveSettings();}}catch(e){}
+    _tutorialActive=true;
+    _tutorialStep=0;
+    window._tutorialActive=true;
+    try{document.body.classList.remove('entry-pending','entry-fx')}catch(e){}
+    try{const ov=document.getElementById('fxOverlay');if(ov)ov.classList.remove('run','light');}catch(e){}
+    try{const gameEl=document.getElementById('game');if(gameEl)gameEl.setAttribute('inert','');}catch(e){}
+    document.body.classList.add('tutorial-active');
+    if(cur!=='game'){
+      Router.navigate('game');
+      setTimeout(function(){if(_tutorialActive)showTutorialStep();},460);
+    }else{
+      setTimeout(function(){if(_tutorialActive)showTutorialStep();},0);
+    }
+  }catch(e){
+    _tutorialActive=false;window._tutorialActive=false;
+    try{document.body.classList.remove('tutorial-active')}catch(_e){}
+    try{const gameEl=document.getElementById('game');if(gameEl)gameEl.removeAttribute('inert');}catch(_e){}
+  }
+}
+function stopTutorial(){
+  if(!_tutorialActive)return;
+  _tutorialActive=false;_tutorialStep=0;window._tutorialActive=false;
+  try{const layer=document.getElementById('tutorialLayer');if(layer){layer.classList.remove('show','final');layer.setAttribute('aria-hidden','true');}}catch(e){}
+  try{const spot=document.getElementById('tutorialSpotlight');if(spot)spot.classList.remove('show');}catch(e){}
+  try{const tip=document.getElementById('tutorialTip');if(tip)tip.classList.remove('at-top');}catch(e){}
+  document.body.classList.remove('tutorial-active');
+  try{const gameEl=document.getElementById('game');if(gameEl)gameEl.removeAttribute('inert');}catch(e){}
+  try{
+    gameMode=null;gameOver=false;isPaused=false;animating=false;aiThinking=false;fastFinishing=false;
+    aiPlayers=new Set();aiConfigs={};eliminatedPlayers=new Set();
+    eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};
+    maxChainOverall={player:null,length:0};undoStack=[];firstMovePos=null;
+    historyRecordTotal=0;_liveRating=null;
+    document.body.style.background='';
+  }catch(e){}
+  const target=_tutorialReturn||'gameSetup';
+  _tutorialReturn='';
+  if(Router._current!==target&&typeof Router.switchPage==='function')Router.switchPage(target);
+}
+function tutorialNext(){
+  if(!_tutorialActive)return;
+  if(_tutorialStep>=TUTORIAL_STEPS.length-1){stopTutorial();return;}
+  _tutorialStep++;showTutorialStep();
+}
+function tutorialPrev(){
+  if(!_tutorialActive||_tutorialStep<=0)return;
+  _tutorialStep--;showTutorialStep();
+}
+function maybeAutoTutorial(){
+  if(_tutorialActive||tutorialSeen())return;
+  if(window._tutorialFirstRun===undefined){setTimeout(maybeAutoTutorial,500);return;}
+  if(!window._tutorialFirstRun||!settingsLoaded)return;
+  if(document.body.classList.contains('entry-pending')||document.body.classList.contains('entry-fx')){
+    setTimeout(maybeAutoTutorial,500);return;
+  }
+  const cur=Router._current||'welcome';
+  if(cur!=='welcome'&&cur!=='gameSetup'&&cur!=='settings'&&cur!=='game-config')return;
+  if(document.querySelector('.modal.show')){setTimeout(maybeAutoTutorial,800);return;}
+  startTutorial('first');
+}
+window.addEventListener('resize',function(){
+  if(_tutorialActive)positionTutorialSpotlight(TUTORIAL_STEPS[_tutorialStep]);
+});
+setTimeout(maybeAutoTutorial,1500);

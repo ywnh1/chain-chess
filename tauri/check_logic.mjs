@@ -1052,6 +1052,13 @@ function grab(startMarker, endMarker) {
     errs.push("颜色区分度：近似蓝色应被判定为区分度不足");
   if (api.colorDeltaE("#F39C12", "#F1C40F") <= 20)
     errs.push("颜色区分度：默认调色板里的黄/橙不应被误报冲突");
+  const hsvFns = grab("function hsvToRgb(", "function cpRender(");
+  const hsvApi = new Function(norm + hsvFns + "\nreturn {hsvToHex,hexToHsv};")();
+  if (hsvApi.hsvToHex(0, 1, 1).toUpperCase() !== "#FF0000")
+    errs.push("取色器：HSV 转 HEX 不正确");
+  const hsvBack = hsvApi.hexToHsv("#3498DB");
+  if (hsvApi.hsvToHex(hsvBack.h, hsvBack.s, hsvBack.v).toUpperCase() !== "#3498DB")
+    errs.push("取色器：HEX 与 HSV 往返应保持一致");
   const colorConst = grab("const COLOR_CONFLICT_DELTA=", "function hexToLab(");
   const colorSrc = grab("function otherPlayerColorInfos(", "function updateColorPreview(");
   const conflictApi = new Function(
@@ -1073,10 +1080,23 @@ function grab(startMarker, endMarker) {
   }
   if (!/function findColorSuggestions\(/.test(appJs) || !/function confirmColorConflict\(/.test(appJs))
     errs.push("颜色编辑：缺少推荐色/软确认逻辑");
+  if (!/function openColorPicker\(/.test(appJs) || !/function initColorPicker\(/.test(appJs))
+    errs.push("颜色编辑：缺少自定义取色器");
   if (!/function playStartFx\(/.test(appJs) || !/function startSetupWithFx\(/.test(appJs))
     errs.push("转场：缺少链爆/欢迎页开始转场逻辑");
+  if (!/function startEntryFx\(/.test(appJs) || !/function playEntryFx\(/.test(appJs))
+    errs.push("转场：欢迎页入场未在首帧后再触发（容易在启动时看不到）");
   if (!/function startUnifiedGame\(originBtn\)/.test(appJs) || !/prefersReducedMotion\(\)/.test(appJs))
     errs.push("转场：开始游戏没有接入转场，或没有减弱动态效果降级");
+  if (!/function startTutorial\(/.test(appJs) || !/function maybeAutoTutorial\(/.test(appJs))
+    errs.push("新手指导：缺少首次启动或重新体验入口逻辑");
+  const tutorialSrc = grab("const TUTORIAL_STEPS=[", "let _tutorialActive");
+  const tutorialSteps = new Function(tutorialSrc + "\nreturn TUTORIAL_STEPS;")();
+  if (tutorialSteps.length !== 7) errs.push("新手指导：应包含 7 个引导步骤");
+  if (!tutorialSteps.some(s => s.target === '#board') ||
+      !tutorialSteps.some(s => s.target === '#playerBar') ||
+      !tutorialSteps.every(s => s.title && s.text))
+    errs.push("新手指导：步骤目标或文字不完整");
 }
 
 /* ═══════ 胜利规则：引擎判出的胜者必须真的用上 ═══════
@@ -1233,7 +1253,9 @@ function grab(startMarker, endMarker) {
       "#cheatBtn{", ".cheat-modal{", ".cheat-warn{", ".cheat-player{", ".cheat-act{",
       "body.fixed-page{", "#history-rank.screen", ".history-overview{", ".ho-link{", ".hr-card{",
       ".hr-metric{", ".color-card{", ".color-conflict{", ".color-suggest-btn{",
-      "body.entry-fx", "body.game-start-fx", ".fx-overlay{", ".fx-overlay.run{",
+      ".color-open-btn{", ".color-picker-inner{", ".cp-sv{", ".cp-hue-wrap input[type=\"range\"]{",
+      ".tutorial-layer{", ".tutorial-spotlight{", ".tutorial-tip{",
+      "body.entry-pending", "body.entry-fx", "body.game-start-fx", ".fx-overlay{", ".fx-overlay.run{",
     ]) {
       if (!css.includes(sel)) errs.push("样式：" + name + " 缺少 " + sel);
     }
