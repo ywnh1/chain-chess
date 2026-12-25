@@ -1,8 +1,8 @@
 {
-  "version": "4.1.5",
-  "notes": "Added an embedded Bilibili promo video to the download center and About page (https://b23.tv/QpqzJiw); fixed Android back/swipe not showing the exit confirmation on first exit, back navigation bouncing between pages such as About and License, and the same loop from in-app back buttons",
-  "notes_zh": "新增下载页与关于页内嵌 B 站宣传视频（https://b23.tv/QpqzJiw）；修复安卓返回键/侧滑首次退出不弹确认、关于与许可证等二级页面返回反复跳转、页内返回按钮同样回环的问题",
-  "pub_date": "2026-12-20T00:00:00Z",
+  "version": "4.2.0",
+  "notes": "Added an interactive first-run tutorial (real matches, AI first-move forbidden zone, two explosions), an in-app color picker with conflict suggestions, and more visible launch/start transitions; fixed stats/ranking alignment and AI report placeholder escaping",
+  "notes_zh": "新增：首次安装交互式新手指导（真实对局、AI 首子禁区、两次爆炸）、应用内调色板与颜色冲突提示、更明显的启动和开局转场；修复：统计与排名指标对齐、AI 报告占位符转义",
+  "pub_date": "2026-12-25T00:00:00Z",
   "platforms": {
     "android": {
       "url": "https://ywnh1.free.leoi.org",
