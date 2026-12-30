@@ -376,6 +376,25 @@
     </div>
   </div>
 
+  <!-- 兵家必争之地：热力图二级页 -->
+  <div id="hotspotModal" class="modal hotspot-modal" role="dialog" aria-modal="true" aria-labelledby="hotspotTitle">
+    <div class="modal-inner hotspot-inner">
+      <h3 id="hotspotTitle">兵家必争之地</h3>
+      <div class="hotspot-tabs" role="tablist" aria-label="热力图统计项">
+        <button type="button" class="glass-btn selected" id="hotspotTabManual" role="tab"
+          aria-selected="true" onclick="hotspotSetMode('manual')">手动加点</button>
+        <button type="button" class="glass-btn" id="hotspotTabExplode" role="tab"
+          aria-selected="false" onclick="hotspotSetMode('explode')">中心爆炸</button>
+      </div>
+      <div id="hotspotGrid" class="hotspot-grid" role="group" aria-label="兵家必争之地热力图"></div>
+      <div class="hotspot-legend" aria-hidden="true"><span>少</span><span class="hotspot-legend-bar"></span><span>多</span></div>
+      <div id="hotspotSummary" class="hotspot-summary" aria-live="polite"></div>
+      <div class="modal-actions">
+        <button type="button" class="glass-btn primary" onclick="closeModal('hotspotModal')">关闭</button>
+      </div>
+    </div>
+  </div>
+
   <!-- 通用帮助弹窗：界面各处「!」按钮共用（内容由 app.js 的 HINTS 表提供） -->
   <div id="hintModal" class="modal">
     <div class="modal-inner hint-modal-inner">

@@ -108,6 +108,12 @@ function grab(startMarker, endMarker) {
   api.setSettings({});
   api.upsertCustomBoard(shapeA, "这个名字实在是太长了超过十二个字", null);
   if (api.getCustomBoards()[0].name.length > 12) errs.push("名字应截到 12 字以内");
+
+  // 老记录缺 id 时补出的 id 必须稳定：每次读取都换新 id 会让点选棋盘失效
+  api.setSettings({ customBoards: [{ name: '无id老棋盘', rows: 2, cols: 2, cells: ['11', '11'] }] });
+  const id1 = api.getCustomBoards()[0].id;
+  const id2 = api.getCustomBoards()[0].id;
+  if (!id1 || id1 !== id2) errs.push("自定义棋盘：缺 id 的旧记录应补稳定 id，实际 " + id1 + " / " + id2);
 }
 
 /* ═══════ 1.3 玩家颜色：输入校验与默认回退 ═══════ */
@@ -496,8 +502,11 @@ function grab(startMarker, endMarker) {
       "let cells = [];",
       "let chainStats = {};",
       "let explodeStats = {};",
+      "let manualStats = {};",
       "env.stats = () => explodeStats;",
+      "env.manualStats = () => manualStats;",
       "const bumpExplodeStat = (x, y) => { const k = x + ',' + y; explodeStats[k] = (explodeStats[k] || 0) + 1; };",
+      "const bumpManualStat = (x, y) => { const k = x + ',' + y; manualStats[k] = (manualStats[k] || 0) + 1; };",
       "let maxChainOverall = { player: null, length: 0 };",
       "let firstMovePos = null;",
       "const COLOR_NAMES = ['红色','黄色'];",
@@ -514,7 +523,7 @@ function grab(startMarker, endMarker) {
       "return processClick;",
     ].join("\n");
     const env = { calls };
-    return { fn: new Function("env", code)(env), calls, stats: env.stats };
+    return { fn: new Function("env", code)(env), calls, stats: env.stats, manual: env.manualStats };
   };
 
   // 构造 3x3 棋盘，中心一颗 4 点棋子（必炸）
@@ -533,7 +542,7 @@ function grab(startMarker, endMarker) {
   {
     const snapBoard = board(); snapBoard[2][2] = { owner: null, count: 0, blocked: false };
     const snapBoard2 = JSON.parse(JSON.stringify(snapBoard));
-    const { fn: pc, calls, stats } = mkSandbox(null);
+    const { fn: pc, calls, stats, manual } = mkSandbox(null);
     await pc(board(), 5, 2, 2, 0, "explode", "#f00", {
       board: snapBoard2,
       steps: [snapBoard, snapBoard2],
@@ -543,6 +552,9 @@ function grab(startMarker, endMarker) {
     });
     if (stats()["2,2"] !== 1 || stats()["1,2"] !== 1) {
       errs.push("兵家必争之地：引擎爆炸坐标应累计到格子统计，实际 " + JSON.stringify(stats()));
+    }
+    if (manual()["2,2"] !== 1) {
+      errs.push("兵家必争之地：落子格应累计手动加点次数，实际 " + JSON.stringify(manual()));
     }
     // playExplosion 是「这一格炸了」的核心信号；冲击波/粒子依赖真实 DOM
     // 元素（cells[x][y]），无 DOM 环境下拿不到 el，所以只验证前者。
@@ -912,7 +924,7 @@ function grab(startMarker, endMarker) {
     "let maxPlayers = 3, size = 7, cols = 7, boardCells = null;",
     "const borderMode = 'default', capMode = '4', capStyle = 'two-one', winCondition = 'last';",
     "let playerBarMetric = 'ml', gameMode = 'eve', aiAlgorithm = 'pvs', aiDepth = 3;",
-    "const gameCount = 4, chainStats = {}, explodeStats = { '2,2': 3 }, maxChainOverall = { player: null, length: 0 };",
+    "const gameCount = 4, chainStats = {}, explodeStats = { '2,2': 3 }, manualStats = { '3,3': 2 }, maxChainOverall = { player: null, length: 0 };",
     "const eliminationInfo = { 1: 0 }, eliminationRounds = [[1], [2]];",
     "const aiPlayers = new Set([0, 1, 2]);",
     "const aiConfigs = { 0: { algorithm: 'pvs', depth: 3, randomScale: 5, evalKind: 'points' },",
@@ -924,6 +936,8 @@ function grab(startMarker, endMarker) {
     "const formatTime = () => '2026/01/01 00:00:00';",
     "const logWarn = () => {};",
     "const showToast = () => {};",
+    "const board = [];",
+    "const boardToCells = () => null;",
     "const cleared = [];",
     "const holder = { record: null };",
     "const tauriInvoke = (cmd, args) => {",
@@ -973,6 +987,8 @@ function grab(startMarker, endMarker) {
     if (!rec.history || !rec.history.c) errs.push("历史保存：回合历史应为紧凑格式");
     if (!rec.explodeStats || rec.explodeStats["2,2"] !== 3)
       errs.push("历史保存：兵家必争之地的每格爆炸次数应写进记录");
+    if (!rec.manualStats || rec.manualStats["3,3"] !== 2)
+      errs.push("历史保存：兵家必争之地的每格手动加点次数应写进记录");
   }
   if (api.cleared.length !== 1) errs.push("历史保存：成功后应清掉 round_history");
 }
@@ -1327,7 +1343,7 @@ function grab(startMarker, endMarker) {
 /* ═══════ 兵家必争之地：格子爆炸次数排序与空洞过滤 ═══════ */
 {
   const fnSrc = grab("function bumpExplodeStat(", "function renderExplodeHotspots(");
-  const api = new Function("let explodeStats={};\n" + fnSrc + "; return {bumpExplodeStat,explodeHotspotRows};")();
+  const api = new Function("let explodeStats={};\nlet manualStats={};\n" + fnSrc + "; return {bumpExplodeStat,bumpManualStat,explodeHotspotRows,boardToCells};")();
   api.bumpExplodeStat(1, 1);
   api.bumpExplodeStat(1, 1);
   api.bumpExplodeStat(0, 2);
@@ -1343,6 +1359,12 @@ function grab(startMarker, endMarker) {
   if (data.hot.some(c => cells[c.i][c.j] === "0") || data.cold.some(c => cells[c.i][c.j] === "0"))
     errs.push("兵家必争之地：空洞不该进榜");
   if (data.total !== 3) errs.push("兵家必争之地：总爆炸次数应为 3，实际 " + data.total);
+  if (api.boardToCells([[{ blocked: false }]]) !== null) errs.push("棋盘形状：全开棋盘应返回 null");
+  const derived = api.boardToCells([
+    [{ blocked: false }, { blocked: false }],
+    [{ blocked: true }, { blocked: false }],
+  ]);
+  if (!derived || derived.join(",") !== "11,01") errs.push("棋盘形状：应从真实棋盘还原空洞位图，实际 " + JSON.stringify(derived));
 }
 
   if (errs.length > before) {

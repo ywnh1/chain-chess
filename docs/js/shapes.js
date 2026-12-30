@@ -353,7 +353,7 @@ function startLocalFromSetup(sz,cnt){
   document.getElementById('pauseBtn').textContent='暂停';
   gameMode='local';_originPage='gameSetup';
   aiPlayers=new Set();aiConfigs={};aiThinking=false;
-  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};
+  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};manualStats={};
   maxChainOverall={player:null,length:0};
   let colorNames={};
   for(let i=0;i<cnt;i++){
@@ -395,7 +395,7 @@ function startAIFromSetup(sz,cnt){
   document.getElementById('pauseBtn').textContent='暂停';
   gameMode='ai';_originPage='gameSetup';
   aiPlayers=new Set();aiConfigs={};aiThinking=false;
-  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};
+  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};manualStats={};
   maxChainOverall={player:null,length:0};
   let colorNames={},humanIdx=-1;
   for(let i=0;i<cnt;i++){
@@ -447,7 +447,7 @@ function startEveFromSetup(sz,cnt){
   document.getElementById('pauseBtn').textContent='暂停';
   gameMode='eve';_originPage='gameSetup';
   aiPlayers=new Set();aiConfigs={};aiThinking=false;
-  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};
+  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};manualStats={};
   maxChainOverall={player:null,length:0};
   let colorNames={};
   for(let i=0;i<cnt;i++){

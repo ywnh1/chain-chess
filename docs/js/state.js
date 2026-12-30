@@ -21,6 +21,7 @@ let gameHistory=[];
 let historyRecordTotal=0;   // 本局历史总条数（含初始快照）；溢出裁剪后仍保持真实步数
 let chainStats={};
 let explodeStats={}; // 每格自身发生爆炸的次数：键 "x,y" → 次数（兵家必争之地）
+let manualStats={}; // 每格被手动加点的次数：键 "x,y" → 次数（兵家必争之地）
 let maxChainOverall={player:null,length:0};
 
 // 连炸跳过标志

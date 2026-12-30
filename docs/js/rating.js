@@ -295,6 +295,7 @@ async function processClick(b,s,x,y,pl,anim,playerColor,rustResult){
   }
   else if(c.owner===pl)c.count++
   else return[];
+  bumpManualStat(x,y);
 
   // 如果有 Rust 结果，先保存最终棋盘用于最后矫正
   let finalBoard = (rustResult && rustResult.board) ? rustResult.board : null;

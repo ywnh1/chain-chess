@@ -173,7 +173,7 @@ async function saveGameHistory(winner, mode, aiAlg, aiDp, historyArg){
         aiCount: aiPlayers.size,
         boardSize: size,
         boardCols: cols,
-        boardCells: boardCells,
+        boardCells: boardToCells(board),
         borderMode: borderMode || 'default',
         capMode: capMode || '4',
         capStyle: capStyle || 'one-two',
@@ -183,6 +183,7 @@ async function saveGameHistory(winner, mode, aiAlg, aiDp, historyArg){
         colors: normalizePlayerColors(_playerColors, maxPlayers),
         chainStats: chainStats,
         explodeStats: explodeStats,
+        manualStats: manualStats,
         maxChain: maxChainOverall,
         finished: true,
         history: compact,
@@ -211,7 +212,7 @@ async function saveUnfinishedGameHistory(allowSingle){
   const _board = board;
   const _size = size;
   const _cols = cols;
-  const _boardCells = boardCells;
+  const _boardCells = boardToCells(_board);
   const _maxPlayers = maxPlayers;
   const _curPlayer = curPlayer;
   const _firstMovePos = firstMovePos;
@@ -222,6 +223,7 @@ async function saveUnfinishedGameHistory(allowSingle){
   const _eliminationInfo = {...eliminationInfo};
   const _chainStats = JSON.parse(JSON.stringify(chainStats || {}));
   const _explodeStats = JSON.parse(JSON.stringify(explodeStats || {}));
+  const _manualStats = JSON.parse(JSON.stringify(manualStats || {}));
   const _maxChainOverall = maxChainOverall ? {...maxChainOverall} : {player:null,length:0};
   const _gameCount = gameCount || 0;
   const _aiAlgorithm = aiAlgorithm || "";
@@ -263,6 +265,7 @@ async function saveUnfinishedGameHistory(allowSingle){
     eliminationInfo: _eliminationInfo,
     chainStats: _chainStats,
     explodeStats: _explodeStats,
+    manualStats: _manualStats,
     maxChainOverall: _maxChainOverall,
     gameCount: _gameCount,
     historyRecordTotal: fullHistory.length,
@@ -318,6 +321,7 @@ async function saveUnfinishedGameHistory(allowSingle){
         colors: _playerColorsSnap ? normalizePlayerColors(_playerColorsSnap, _maxPlayers) : null,
         chainStats: _chainStats,
         explodeStats: _explodeStats,
+        manualStats: _manualStats,
         maxChain: _maxChainOverall,
         finished: false,
         history: compact,
@@ -416,6 +420,7 @@ function loadGameFromState(saved){
   boardCells = saved.boardCells || null;
   chainStats = saved.chainStats || {};
   explodeStats = saved.explodeStats || {};
+  manualStats = saved.manualStats || {};
   maxChainOverall = saved.maxChainOverall || {player:null,length:0};
 
   gameHistory = [];
@@ -453,7 +458,7 @@ function saveCurrentGameState(historyOverride){
     board: board,
     size: size,
     cols: cols,
-    boardCells: boardCells || null,
+    boardCells: boardToCells(board) || null,
     maxPlayers: maxPlayers,
     curPlayer: curPlayer,
     firstMovePos: firstMovePos,
@@ -464,6 +469,7 @@ function saveCurrentGameState(historyOverride){
     eliminationInfo: {...eliminationInfo},
     chainStats: chainStats || {},
     explodeStats: explodeStats || {},
+    manualStats: manualStats || {},
     maxChainOverall: maxChainOverall ? {...maxChainOverall} : {player:null,length:0},
     gameCount: gameCount || 0,
     historyRecordTotal: historyRecordTotal,

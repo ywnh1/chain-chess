@@ -16,6 +16,7 @@ if(!/function b64ToUtf8/.test(h)) e.push("index.html 缺少 b64ToUtf8");
 if(!/<body class="entry-pending">/.test(h)) e.push("index.html 缺少欢迎页链式入场标记");
 if(!h.includes('id="fxOverlay"')) e.push("index.html 缺少转场光效层");
 if(!h.includes('id="tutorialLayer"')) e.push("index.html 缺少新手指导聚焦层");
+if(!h.includes('id="hotspotModal"') || !h.includes('id="hotspotGrid"')) e.push("index.html 缺少兵家必争之地热力图弹窗");
 if(!h.includes('id="colorPickerModal"')) e.push("index.html 缺少应用内取色器");
 if(!h.includes('onclick="openColorPicker()"')) e.push("index.html 缺少应用内调色板入口");
 if(h.includes('id="playerColorPicker"')) e.push("index.html 仍在使用系统原生取色输入");
@@ -245,6 +246,8 @@ for(const m of appJs.matchAll(/openReplay\(\{([\s\S]*?)\n      \}\)/g))
 // 这几条都是「加过又忘了接上」的高危点：按钮渲染出来但点击没反应，最难发现。
 for(const id of ["orbsGroup","bgFollowGroup"])
   if(!h.includes(`id="${id}"`))e.push("设置页缺少外观开关: "+id);
+if(!appJs.includes("function hotspotRender(") || !appJs.includes("function boardToCells("))
+  e.push("前端缺少兵家必争之地热力图/棋盘形状还原函数");
 for(const fn of ["applyOrbs","bindAppearanceGroup","applyBgFollow"])
   if(!appJs.includes("function "+fn+"("))e.push("app.js 缺少 function "+fn+"：外观开关会失效");
 if(!/appSettings\.bgFollow===false/.test(appJs))

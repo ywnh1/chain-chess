@@ -7,7 +7,7 @@ function exitGame(){
   if(gameHistory.length>0){flushAndGetFullHistory();tauriInvoke('clear_round_history').catch(e=>logWarn('Clear round history on exit failed:', e))}
   gameMode=null;gameOver=false;isPaused=false;firstMovePos=null;curPlayer=0;aiThinking=false;fastFinishing=false;
   _aiTurnToken++;
-  aiPlayers=new Set();eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};
+  aiPlayers=new Set();eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};manualStats={};
   maxChainOverall={player:null,length:0};_liveRating=null;turnCount=0;historyRecordTotal=0;undoStack=[];
     clearAiHint();
   cells=[];board=[];

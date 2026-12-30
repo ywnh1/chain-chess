@@ -34,7 +34,7 @@ function replayGame(){
     aiThinking=false;
     eliminatedPlayers=new Set();
     gameHistory=[];
-    chainStats={};explodeStats={};
+    chainStats={};explodeStats={};manualStats={};
     maxChainOverall={player:null,length:0};
     _liveRating=null;
     gameCount=(gameCount||0)+1;
@@ -62,7 +62,7 @@ function replayGame(){
     syncAiGlobalsFromConfigs();
     eliminatedPlayers=new Set();
     gameHistory=[];
-    chainStats={};explodeStats={};
+    chainStats={};explodeStats={};manualStats={};
     maxChainOverall={player:null,length:0};
     resetGameClock();
     recordHistory();
@@ -91,7 +91,7 @@ function replayGame(){
     aiThinking=false;
     eliminatedPlayers=new Set();
     gameHistory=[];
-    chainStats={};explodeStats={};
+    chainStats={};explodeStats={};manualStats={};
     maxChainOverall={player:null,length:0};
     _liveRating=null;
     gameCount=(gameCount||0)+1;
@@ -188,7 +188,7 @@ async function showSettlement(winner,colorNames,history){
   rankTitle.style.cssText='margin:0 0 6px 0;font-size:.85rem;color:var(--text);text-align:center';
   rankTitle.textContent='最终排名';
   appendDurationLine(inner, freezeGameClock());
-  renderExplodeHotspots(inner, explodeStats, size, cols, boardCells);
+  renderExplodeHotspots(inner, explodeStats, size, cols, boardCells, manualStats);
   inner.appendChild(rankTitle);
   renderRankingList(inner, board, maxPlayers, eliminatedPlayers, colorNames||_colorNames||COLOR_NAMES, aiConfigs, winner, chainStats, fullHistory, null, null, null, null, eliminationRounds, null, settleColors);
   renderGameCharts(inner, fullHistory, {
@@ -206,7 +206,7 @@ async function showSettlement(winner,colorNames,history){
       openReplay({
         size: size,
         cols: cols,
-        cells: boardCells,
+        cells: boardToCells(board),
         maxPlayers: maxPlayers,
         borderMode: borderMode || 'default',
         capMode: capMode || '4',
@@ -281,7 +281,7 @@ function showHistoryDetail(r){
   // 回放必须用记录自己的淘汰顺序；传 null 而不是省略，
   // 否则会读到当前对局残留的全局 eliminationRounds（串味）
   renderRankingList(inner, [], histPlayerCnt, histEliminated, r.colorNames, r.aiConfigs||null, r.winner, r.chainStats, historyData, finalSnap, r.playerTypes, null, r.killedBy, r.eliminatedOrder||null, null, recColors);
-  renderExplodeHotspots(inner, r.explodeStats, r.boardSize||size, r.boardCols||r.boardSize||cols, r.boardCells||null);
+  renderExplodeHotspots(inner, r.explodeStats, r.boardSize||size, r.boardCols||r.boardSize||cols, r.boardCells||null, r.manualStats);
   renderGameCharts(inner, historyData, {
     winner: r.winner, colorNames: r.colorNames, colors: recColors,
     chainStats: r.chainStats, maxChain: r.maxChain,

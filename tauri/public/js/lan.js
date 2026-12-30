@@ -950,7 +950,7 @@ function lanBeginGame(cfg){
   }
   aiThinking = false;
   eliminatedPlayers = new Set(); eliminationRounds = []; eliminationInfo = {};
-  gameHistory = []; chainStats = {};explodeStats = {};
+  gameHistory = []; chainStats = {};explodeStats = {};manualStats = {};
   maxChainOverall = {player:null, length:0};
   _colorNames = {};
   for(let i = 0; i < maxPlayers; i++) _colorNames[i] = (cfg.names && cfg.names[i]) || ('玩家' + (i + 1));

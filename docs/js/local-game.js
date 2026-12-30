@@ -102,7 +102,7 @@ async function showPauseOverlay(){
   rankTitle.style.cssText='margin:0 0 6px 0;font-size:.85rem;color:var(--text);text-align:center';
   rankTitle.textContent='当前排名';
   appendDurationLine(statsGrid, clockNowMs());
-  renderExplodeHotspots(statsGrid, explodeStats, size, cols, boardCells);
+  renderExplodeHotspots(statsGrid, explodeStats, size, cols, boardCells, manualStats);
   statsGrid.appendChild(rankTitle);
   renderRankingList(statsGrid, board, maxPlayers, eliminatedPlayers, _colorNames||COLOR_NAMES, aiConfigs, null, chainStats, fullHistory, null, null, curPlayer, null, eliminationRounds, null, _playerColors);
   // 图表区域
@@ -142,6 +142,7 @@ function saveUndoState(){
     eliminationRounds: eliminationRounds.slice(),
     chainStats: JSON.parse(JSON.stringify(chainStats)),
     explodeStats: JSON.parse(JSON.stringify(explodeStats||{})),
+    manualStats: JSON.parse(JSON.stringify(manualStats||{})),
     maxChainOverall: {...maxChainOverall},
     aiMove: null,  // AI 缓存走法，悔棋时无需重算
   });
@@ -179,6 +180,7 @@ function undoLastMove(){
   eliminationRounds=state.eliminationRounds||[];
   chainStats=state.chainStats;
   explodeStats=state.explodeStats||{};
+  manualStats=state.manualStats||{};
   maxChainOverall=state.maxChainOverall;
   // 移除 gameHistory 最后一条
   if(gameHistory.length>0)gameHistory.pop();

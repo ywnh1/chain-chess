@@ -991,8 +991,10 @@ function savePlayerConfig(){
 }
 function generatePlayerConfigs(){
   const cnt=getSel('setupPlayersGroup')||2;
-  const sz=getSel('setupSizeGrid')||7;
-  const maxP=getMaxPlayersBySize(sz);
+  // 人数上限按实际棋盘（自定义/随机/长方形）的可用格数算，不能拿正方形尺寸栏的旧值
+  const bd=readSetupBoard();
+  const openCells=bd.cells?countOpenCells(bd.cells):bd.rows*bd.cols;
+  const maxP=getMaxPlayersByArea(openCells);
   const realCnt=Math.min(cnt,maxP);
   while(playerConfigs.length<realCnt){
     const i=playerConfigs.length;

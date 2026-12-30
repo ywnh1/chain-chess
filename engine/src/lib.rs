@@ -236,6 +236,9 @@ pub struct HistoryRecord {
     /// 每格自身发生爆炸的次数（"x,y" → 次数），供历史详情展示「兵家必争之地」。
     #[serde(default)]
     pub explode_stats: std::collections::HashMap<String, u32>,
+    /// 每格被手动加点的次数（"x,y" → 次数），兵家必争之地热力图用。
+    #[serde(default)]
+    pub manual_stats: std::collections::HashMap<String, u32>,
     #[serde(default)]
     pub max_chain: MaxChain,
     #[serde(default)]

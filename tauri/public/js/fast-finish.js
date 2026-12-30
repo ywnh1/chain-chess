@@ -79,6 +79,8 @@ async function fastFinish(){
       if(h.finalClear!==undefined&&h.finalClear!==null)rec.finalClear=h.finalClear;
       return rec;
     });
+    // 模拟段每一手也是一次手动加点：补记到格子上（真实段已在 processClick 里记过）
+    for(const h of simHist){ if(h.mv) bumpManualStat(h.mv.x,h.mv.y); }
     const baseTurn=gameHistory.length;
     gameHistory=[...gameHistory,...simHist.map(function(h){return {...h,turn:baseTurn+h.turn}})];
     historyRecordTotal+=simHist.length;

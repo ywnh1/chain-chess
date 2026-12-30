@@ -17,7 +17,7 @@ function setupTutorialGame(){
   aiPlayers=new Set([1]);
   aiConfigs={1:{algorithm:'strategy',depth:2,randomScale:0,evalKind:'ml',useMlEval:true}};
   aiAlgorithm='strategy';aiDepth=2;
-  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};chainStats={};explodeStats={};
+  eliminatedPlayers=new Set();eliminationRounds=[];eliminationInfo={};chainStats={};explodeStats={};manualStats={};
   maxChainOverall={player:null,length:0};undoStack=[];_liveRating=null;chainSkipAll=false;
   _colorNames={0:'你',1:'AI'};_playerColors=['#E74C3C','#3498DB'];
   borderMode='default';capMode='4';capStyle='one-two';winCondition='last';
@@ -241,7 +241,7 @@ function stopTutorial(){
   try{
     gameMode=null;gameOver=false;isPaused=false;animating=false;aiThinking=false;fastFinishing=false;
     aiPlayers=new Set();aiConfigs={};eliminatedPlayers=new Set();
-    eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};
+    eliminationRounds=[];eliminationInfo={};gameHistory=[];chainStats={};explodeStats={};manualStats={};
     maxChainOverall={player:null,length:0};undoStack=[];firstMovePos=null;
     historyRecordTotal=0;_liveRating=null;_unfinishedHistorySaved=false;
     document.body.style.background='';

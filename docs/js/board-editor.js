@@ -55,12 +55,18 @@ function getCustomBoards(){
   }
   // 逐项校验：旧存档、手改的 JSON 都可能不合法，坏数据直接跳过
   const out=[];
-  for(const b of list){
+  for(let bi=0;bi<list.length;bi++){
+    const b=list[bi];
     if(!b)continue;
     const v=validateBeShape(b);
     if(!v)continue;
+    // 老数据可能没有 id：补一个并写回原对象，否则每次读取都换新 id，
+    // 点选第二块棋盘后 activeCustomBoard 对不上、开局又退回第一块。
+    if(!b.id){
+      b.id='b'+Date.now().toString(36)+'_'+bi+Math.random().toString(36).slice(2,6);
+    }
     out.push({
-      id:b.id||('b'+Math.random().toString(36).slice(2,9)),
+      id:b.id,
       name:String(b.name||'自定义棋盘').slice(0,12),
       rows:v.rows,cols:v.cols,cells:v.cells,
       savedAt:b.savedAt||0,
