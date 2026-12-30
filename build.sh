@@ -277,7 +277,7 @@ do_commit() {
   # update.json / download.html 的直链对不上（v4.1.3 首次发版踩过）。
   # 只在这三者确实有改动时才纳入，避免无谓重复。
   for _extra in tauri/src-tauri/tauri.conf.json tauri/public/js docs/js; do
-    if [ -f "$_extra" ] && [ -n "$(git status --porcelain -- "$_extra" 2>/dev/null)" ]; then
+    if [ -e "$_extra" ] && [ -n "$(git status --porcelain -- "$_extra" 2>/dev/null)" ]; then
       case " $SYNCED_FILES " in
         *" $_extra "*) ;;
         *) SYNCED_FILES="$SYNCED_FILES $_extra"
