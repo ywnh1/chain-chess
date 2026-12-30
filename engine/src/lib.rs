@@ -233,6 +233,9 @@ pub struct HistoryRecord {
     pub colors: Vec<String>,
     #[serde(default)]
     pub chain_stats: std::collections::HashMap<String, ChainStatsPlayer>,
+    /// 每格自身发生爆炸的次数（"x,y" → 次数），供历史详情展示「兵家必争之地」。
+    #[serde(default)]
+    pub explode_stats: std::collections::HashMap<String, u32>,
     #[serde(default)]
     pub max_chain: MaxChain,
     #[serde(default)]
@@ -290,6 +293,9 @@ pub struct SimulateResult {
     pub eliminated_order: Vec<usize>,
     pub killed_by: Vec<(usize, usize)>,
     pub chain_stats: std::collections::HashMap<String, ChainStatsPlayer>,
+    /// 模拟段每格自身发生爆炸的次数，供一键终局后汇总「兵家必争之地」。
+    #[serde(default)]
+    pub explode_counts: std::collections::HashMap<String, u32>,
     pub max_chain: MaxChain,
     pub history: Vec<TurnHistory>,
 }
@@ -329,6 +335,7 @@ pub fn simulate_to_end(
     let mut elim = eliminated.clone();
     let mut killed_by: Vec<(usize, usize)> = Vec::new();
     let mut chain_stats: std::collections::HashMap<String, ChainStatsPlayer> = std::collections::HashMap::new();
+    let mut explode_counts: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
     let mut max_chain = MaxChain { player: None, length: 0 };
     let mut history: Vec<TurnHistory> = Vec::new();
     let mut cur = cur_player;
@@ -370,6 +377,7 @@ pub fn simulate_to_end(
                 eliminated_order: elim,
                 killed_by,
                 chain_stats,
+                explode_counts,
                 max_chain,
                 history,
             };
@@ -413,8 +421,11 @@ pub fn simulate_to_end(
 
         // 每步随机事件的确定性种子（供回放复现）：由局号与步号派生
         let step_seed = (gc as u64).wrapping_mul(1000003u64).wrapping_add(history.len() as u64);
-        let (elims, chain_count, kbs) =
-            process_click_styled_with_killer(&mut b, size, x, y, cur, max_players, border_mode, cap_mode, cap_style, Some(step_seed));
+        let (elims, chain_count, kbs, exploded) =
+            process_click_styled_with_exploded(&mut b, size, x, y, cur, max_players, border_mode, cap_mode, cap_style, Some(step_seed));
+        for (ex, ey) in exploded {
+            *explode_counts.entry(format!("{},{}", ex, ey)).or_insert(0) += 1;
+        }
         killed_by.extend(kbs);
         for e in elims {
             if !elim.contains(&e) {
@@ -462,6 +473,7 @@ pub fn simulate_to_end(
         eliminated_order: elim,
         killed_by,
         chain_stats,
+        explode_counts,
         max_chain,
         history,
     }
@@ -1296,7 +1308,7 @@ pub fn process_click_with_killer_inner(
     cap_mode: CapMode,
     cap_style: CapStyle,
     seed: Option<u64>,
-    collect: bool,
+    collect: u8,   // 0=不收集 1=收集快照+爆炸格 2=只收集爆炸格
 ) -> (Vec<usize>, u32, Vec<(usize, usize)>, Vec<GameBoard>, Vec<(usize, usize)>) {
     let cols = board.first().map_or(sz, |r| r.len());   // 列数：长方形时与行数不同
     // 玩家最多 10 个，用位图代替 HashSet：AI 搜索热路径每次落子都会调用这里。
@@ -1509,8 +1521,10 @@ pub fn process_click_with_killer_inner(
             }
 
             // 记录本次爆炸后的棋盘快照（供前端动画渲染，保证与引擎最终结果一致）
-            if collect {
-                steps.push(board.clone());
+            if collect > 0 {
+                if collect == 1 {
+                    steps.push(board.clone());
+                }
                 exploded.push((cx, cy));
             }
         }
@@ -1556,7 +1570,7 @@ pub fn process_click_with_killer(
     seed: Option<u64>,
 ) -> (Vec<usize>, u32, Vec<(usize, usize)>) {
     let (eliminated, chain_count, killed_by, _, _) =
-        process_click_with_killer_inner(board, sz, x, y, player, _max_players, border_mode, cap_mode, CapStyle::OneTwo, seed, false);
+        process_click_with_killer_inner(board, sz, x, y, player, _max_players, border_mode, cap_mode, CapStyle::OneTwo, seed, 0);
     (eliminated, chain_count, killed_by)
 }
 
@@ -1575,7 +1589,26 @@ pub fn process_click_with_snapshots(
     cap_style: CapStyle,
     seed: Option<u64>,
 ) -> (Vec<usize>, u32, Vec<(usize, usize)>, Vec<GameBoard>, Vec<(usize, usize)>) {
-    process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, true)
+    process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, 1)
+}
+
+/// 只收集每次爆炸的格子坐标（不做棋盘快照，供一键终局累计每格爆炸次数）。
+#[allow(clippy::too_many_arguments)]
+pub fn process_click_styled_with_exploded(
+    board: &mut GameBoard,
+    sz: usize,
+    x: usize,
+    y: usize,
+    player: usize,
+    max_players: usize,
+    border_mode: BorderMode,
+    cap_mode: CapMode,
+    cap_style: CapStyle,
+    seed: Option<u64>,
+) -> (Vec<usize>, u32, Vec<(usize, usize)>, Vec<(usize, usize)>) {
+    let (eliminated, chain_count, killed_by, _, exploded) =
+        process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, 2);
+    (eliminated, chain_count, killed_by, exploded)
 }
 
 
@@ -1596,7 +1629,7 @@ pub fn process_click_styled(
     seed: Option<u64>,
 ) -> (Vec<usize>, u32) {
     let (eliminated, chain_count, _, _, _) =
-        process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, false);
+        process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, 0);
     (eliminated, chain_count)
 }
 
@@ -1616,7 +1649,7 @@ pub fn process_click_styled_with_killer(
     seed: Option<u64>,
 ) -> (Vec<usize>, u32, Vec<(usize, usize)>) {
     let (eliminated, chain_count, killed_by, _, _) =
-        process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, false);
+        process_click_with_killer_inner(board, sz, x, y, player, max_players, border_mode, cap_mode, cap_style, seed, 0);
     (eliminated, chain_count, killed_by)
 }
 
@@ -3010,7 +3043,7 @@ mod tests {
             // 中心放一颗满级棋子，玩家 0
             put(&mut b, 2, 2, 0, 5);
             let (elim, _chain, _kb, _steps, _ex) = process_click_with_killer_inner(
-                &mut b, 5, 2, 2, 0, 2, BorderMode::Default, CapMode::Cap5, style, Some(7), false,
+                &mut b, 5, 2, 2, 0, 2, BorderMode::Default, CapMode::Cap5, style, Some(7), 0,
             );
             assert!(elim.is_empty());
             // 中心清空

@@ -1,5 +1,6 @@
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { readAppSource } from "./js_sources.mjs";
 
 // 页面返回逻辑自检：从真实源码里解析每个页面的 back 声明，
 // 逐条验证「从哪进就回哪」。
@@ -9,8 +10,8 @@ import { resolve } from "path";
 // 发现不了，只有把导航跑一遍才看得出来。
 //
 // 运行：node tauri/check_nav.mjs
-const path = process.argv[2] || resolve(import.meta.dirname, "public/app.js");
-const appJs = readFileSync(path, "utf8");
+const path = process.argv[2] || resolve(import.meta.dirname, "public/index.html");
+const appJs = path.endsWith(".html") ? readAppSource(path) : readFileSync(path, "utf8");
 
 // 只取 Router 对象（不含各页 enter/leave 的业务代码）
 const routerSrc = appJs.slice(appJs.indexOf("const Router = {"), appJs.indexOf("// ─── 页面注册 ───"));

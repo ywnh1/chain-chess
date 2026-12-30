@@ -9,8 +9,9 @@
 
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { readAppSource } from "./js_sources.mjs";
 
-const appJs = readFileSync(resolve(import.meta.dirname, "public/app.js"), "utf8");
+const appJs = readAppSource(resolve(import.meta.dirname, "public/index.html"));
 const START = "// 局域网联机（Rust 传输层 lan.rs";
 const END = "// ─── 兼容旧函数（逐步迁移） ───";
 const i = appJs.indexOf(START);

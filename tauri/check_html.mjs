@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import{readFileSync,existsSync}from"fs";import{resolve}from"path";
+import{readFileSync,existsSync}from"fs";import{resolve}from"path";import{scriptFilesFromHtml,readAppSource}from"./js_sources.mjs";
 const f=resolve(import.meta.dirname,"public/index.html");
 if(!existsSync(f)){console.error("NO FILE");process.exit(1)}
 const h=readFileSync(f,"utf-8");
@@ -30,7 +30,8 @@ if(!/id="welcomeStartBtn"[^>]*onclick="startSetupWithFx\(this\)"/.test(h))
 if(!/id="startGameBtn"[^>]*onclick="startUnifiedGame\(this\)"/.test(h))
   e.push("index.html 的开始游戏按钮没有接入链爆转场");
 // 引用一致性：index.html 里的 openHint('key') 与 screen id 必须在 app.js 中有定义
-const appJs=readFileSync(resolve(import.meta.dirname,"public/app.js"),"utf-8");
+const appJs=readAppSource(resolve(import.meta.dirname,"public/index.html"));
+for(const f of scriptFilesFromHtml(resolve(import.meta.dirname,"public/index.html"))) if(!existsSync(f)) e.push("index.html 引用的脚本不存在: "+f.split("/").slice(-2).join("/"));
 const hintsBlock=appJs.slice(appJs.indexOf("const HINTS = {"),appJs.indexOf("/** 打开说明弹窗"));
 const hintKeys=new Set([...hintsBlock.matchAll(/'([a-z-]+)': \{\n    title:/g)].map(m=>m[1]));
 for(const m of h.matchAll(/openHint\('([a-z-]+)'\)/g))if(!hintKeys.has(m[1]))e.push("unknown hint key: "+m[1]);
@@ -49,14 +50,23 @@ if(/<a[^>]+target="_blank"/.test(h))e.push('index.html 还有 target="_blank" �
 // （cap-style / rank-metric / win-condition 就漏过一次，界面上点「!」没反应）。
 {
   const docsHtmlPath = resolve(import.meta.dirname, "..", "docs", "index.html");
-  const docsJsPath = resolve(import.meta.dirname, "..", "docs", "app.js");
+  const docsJsPath = resolve(import.meta.dirname, "..", "docs", "index.html");
   if (existsSync(docsHtmlPath) && existsSync(docsJsPath)) {
     const dh = readFileSync(docsHtmlPath, "utf-8");
-    const dj = readFileSync(docsJsPath, "utf-8");
+    const dj = readAppSource(docsJsPath);
     const used = new Set([...dh.matchAll(/openHint\('([a-z-]+)'\)/g)].map((m) => m[1]));
     const block = dj.slice(dj.indexOf("const HINTS = {"), dj.indexOf("/** 打开说明弹窗"));
     const defined = new Set([...block.matchAll(/^\s*'([a-z-]+)':\s*\{/gm)].map((m) => m[1]));
-    for (const k of used) if (!defined.has(k)) e.push("docs/app.js 缺 HINT: " + k);
+    for (const k of used) if (!defined.has(k)) e.push("docs 前端缺 HINT: " + k);
+    // 模块文件必须存在，且 Service Worker 的离线缓存清单要带上它们，
+    // 否则拆完模块 PWA 离线后页面直接白屏。
+    const swPath = resolve(import.meta.dirname, "..", "docs", "sw.js");
+    const sw = existsSync(swPath) ? readFileSync(swPath, "utf-8") : "";
+    for (const f of scriptFilesFromHtml(docsHtmlPath)) {
+      if (!existsSync(f)) e.push("docs/index.html 引用的脚本不存在: " + f.split("/").slice(-2).join("/"));
+      const rel = "./js/" + f.split("/").pop();
+      if (sw && !sw.includes("'" + rel + "'")) e.push("docs/sw.js CORE_ASSETS 缺 " + rel);
+    }
   }
 }
 

@@ -83,9 +83,9 @@ sync_version() {
 
   # 前端资源版本戳（style.css / app.js / engine.js）+ 关于页显示的版本
   sync_one "tauri/public/index.html" \
-    "s|\(href=\"style\.css\)[^\"]*|\1?v=$_v|;s|\(src=\"app\.js\)[^\"]*|\1?v=$_v|;s|\(版本</span><span class=\"info-val\">\)v[0-9][^<]*|\1v$_v|"
+    "s|\(href=\"style\.css\)[^\"]*|\1?v=$_v|;s|\(src=\"app\.js\)[^\"]*|\1?v=$_v|;s|\(src=\"js/[^\"]*\.js\)?v=[^\"]*|\1?v=$_v|g;s|\(版本</span><span class=\"info-val\">\)v[0-9][^<]*|\1v$_v|"
   sync_one "docs/index.html" \
-    "s|\(href=\"style\.css\)[^\"]*|\1?v=$_v|;s|\(src=\"app\.js\)[^\"]*|\1?v=$_v|;s|\(src=\"engine\.js\)[^\"]*|\1?v=$_v|;s|\(版本</span><span class=\"info-val\">\)v[0-9][^<]*|\1v$_v|"
+    "s|\(href=\"style\.css\)[^\"]*|\1?v=$_v|;s|\(src=\"app\.js\)[^\"]*|\1?v=$_v|;s|\(src=\"engine\.js\)[^\"]*|\1?v=$_v|;s|\(src=\"js/[^\"]*\.js\)?v=[^\"]*|\1?v=$_v|g;s|\(版本</span><span class=\"info-val\">\)v[0-9][^<]*|\1v$_v|"
 
   # Service Worker 缓存名（变号即触发 SW 更新）
   sync_one "docs/sw.js" \
@@ -233,6 +233,8 @@ verify_version_sync() {
   vcheck "README.md"                   "badge/version-$_v-orange"        "README badge"
   vcheck "tauri/public/index.html"     "style\.css\?v=$_v"               "public/index.html 资源戳"
   vcheck "docs/index.html"             "style\.css\?v=$_v"               "docs/index.html 资源戳"
+  vcheck "tauri/public/index.html"     "js/core\.js\?v=$_v"              "public js 资源戳"
+  vcheck "docs/index.html"             "js/core\.js\?v=$_v"              "docs js 资源戳"
   vcheck "docs/sw.js"                  "CACHE_NAME = 'chain-chess-v$_v'" "sw.js 缓存名"
   vcheck "download.html"               "<span class=\"version\">v$_v"    "download.html 顶部版本"
   vcheck "update.json"                 "\"version\": \"$_v\""            "update.json version"
@@ -274,7 +276,7 @@ do_commit() {
   # 漏掉它们会让 commit 里的版本号仍是旧值：CI 按旧版本出包，产物名与
   # update.json / download.html 的直链对不上（v4.1.3 首次发版踩过）。
   # 只在这三者确实有改动时才纳入，避免无谓重复。
-  for _extra in tauri/src-tauri/tauri.conf.json tauri/public/app.js docs/app.js; do
+  for _extra in tauri/src-tauri/tauri.conf.json tauri/public/js docs/js; do
     if [ -f "$_extra" ] && [ -n "$(git status --porcelain -- "$_extra" 2>/dev/null)" ]; then
       case " $SYNCED_FILES " in
         *" $_extra "*) ;;
@@ -930,7 +932,7 @@ mkdir -p "$ASSETS_DIR"
 cp -r "$FRONTEND_DIR"/. "$ASSETS_DIR"/ 2>/dev/null
 cp "tauri/src-tauri/tauri.conf.json" "$ASSETS_DIR"/ 2>/dev/null
 # 给 assets 里的资源引用打上版本戳，避免 WebView 缓存旧版 CSS/JS（升级后仍加载旧样式）
-sed -i "s/\(href=\"style\.css\)[^\"]*/\1?v=${VERSION}/; s/\(src=\"app\.js\)[^\"]*/\1?v=${VERSION}/" "$ASSETS_DIR/index.html" 2>/dev/null || true
+sed -i "s/\(href=\"style\.css\)[^\"]*/\1?v=${VERSION}/; s/\(src=\"app\.js\)[^\"]*/\1?v=${VERSION}/; s/\(src=\"js\/[^\"]*\.js\)?v=[^\"]*/\1?v=${VERSION}/g" "$ASSETS_DIR/index.html" 2>/dev/null || true
 echo "  📦 前端资源已复制到 assets ($(ls -1 "$ASSETS_DIR" | wc -l) 个文件)"
 
 # ── 步骤 3: 编译 APK ─────────────────────────────────────
@@ -1091,6 +1093,7 @@ PYEOF_SZ
     for f in index.html app.js style.css engine.js sw.js manifest.webmanifest; do
       [ -f "docs/$f" ] && cp -f "docs/$f" ../chain-chess-release/
     done
+    cp -rf docs/js ../chain-chess-release/ 2>/dev/null || true
     cp -rf docs/icons ../chain-chess-release/ 2>/dev/null || true
     cp -rf docs/audio ../chain-chess-release/ 2>/dev/null || true
     cp -rf docs/pkg ../chain-chess-release/ 2>/dev/null || true

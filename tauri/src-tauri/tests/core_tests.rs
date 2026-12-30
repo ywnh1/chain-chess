@@ -100,6 +100,7 @@ fn test_history_record_serde() {
         color_names: vec!["红色".to_string(), "黄色".to_string(), "蓝色".to_string()],
         colors: vec!["#E74C3C".to_string(), "#F1C40F".to_string(), "#3498DB".to_string()],
         chain_stats: std::collections::HashMap::new(),
+        explode_stats: std::collections::HashMap::new(),
         max_chain: MaxChain { player: Some(0), length: 5 },
         history: serde_json::Value::Null,
         player_types: vec!["pvs".to_string(), "alphabeta".to_string(), "human".to_string()],

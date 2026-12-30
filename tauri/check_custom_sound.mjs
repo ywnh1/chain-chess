@@ -6,10 +6,11 @@
 //   3) 镜像一致：tauri/public 与 docs 两份 app.js 的关键函数必须逐字相同
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { readAppSource } from "./js_sources.mjs";
 
 const root = resolve(import.meta.dirname, "..");
 const read = p => readFileSync(resolve(root, p), "utf-8");
-const src = { tauri: read("tauri/public/app.js"), docs: read("docs/app.js") };
+const src = { tauri: readAppSource(resolve(root, "tauri/public/index.html")), docs: readAppSource(resolve(root, "docs/index.html")) };
 const html = { tauri: read("tauri/public/index.html"), docs: read("docs/index.html") };
 const errs = [];
 const check = (ok, msg) => { if (!ok) errs.push(msg); };

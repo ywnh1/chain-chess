@@ -9,7 +9,7 @@
 
 ```
 docs/                                 # 本目录（PWA 独立构建）
-├── index.html / style.css / app.js   # 前端 UI（与 tauri/public 同步维护，最小改造）
+├── index.html / style.css / js/      # 前端 UI（与 tauri/public 同步维护，最小改造）
 ├── engine.js                         # 桥接层：模拟 Tauri invoke()
 ├── manifest.webmanifest / sw.js      # PWA 清单 + Service Worker（离线缓存）
 ├── icons/                            # PWA 图标（192/512/maskable）
@@ -54,7 +54,7 @@ Tauri 特有的功能，由 `engine.js` 在浏览器侧等价实现：
 | 局域网 / IPv6 联机（TCP 监听 + UDP 广播） | **不支持** —— 浏览器无法监听端口，联机页会直接说明 |
 | `exit_app` | 无操作 |
 
-前端接入方式：`app.js` 的 `tauriInvoke()` 有一个降级分支，非 Tauri 环境转调
+前端接入方式：`js/` 里的 `tauriInvoke()` 有一个降级分支，非 Tauri 环境转调
 `window.ChainEngine.webInvoke(cmd, args)`。原来的 Tauri 调用路径没动，页面跑在
 Tauri WebView 里时行为和以前完全一样。
 
@@ -140,7 +140,7 @@ cd docs/wasm
 wasm-pack build --target web --out-dir ../pkg --release
 ```
 
-**注意**：`docs/app.js`、`docs/index.html`、`docs/style.css` 是独立副本，不会自动同步。
+**注意**：`docs/js/`、`docs/index.html`、`docs/style.css` 是独立副本，不会自动同步。
 改完 `tauri/public/` 里的前端代码后，需要手动把对应改动搬过来 —— 包括
 `CHANGELOG_VERSIONS` 数组、`HINTS` 定义、以及各页面的 `back` 声明。
 `tauri/check_html.mjs` 会校验两份的 hint key 是否一致，能挡住一部分遗漏。

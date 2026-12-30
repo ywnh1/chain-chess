@@ -6,11 +6,12 @@
 // 运行：node tauri/check_logic.mjs
 import { readFileSync } from "fs";
 import { resolve } from "path";
+import { readAppSource } from "./js_sources.mjs";
 
 // 两份前端是独立维护的副本（环境层不同），逻辑必须各自成立
 const SOURCES = [
-  resolve(import.meta.dirname, "public/app.js"),
-  resolve(import.meta.dirname, "..", "docs", "app.js"),
+  resolve(import.meta.dirname, "public/index.html"),
+  resolve(import.meta.dirname, "..", "docs", "index.html"),
 ];
 const errs = [];
 
@@ -494,6 +495,9 @@ function grab(startMarker, endMarker) {
       "let size = 5, cols = 5, curPlayer = 0;",
       "let cells = [];",
       "let chainStats = {};",
+      "let explodeStats = {};",
+      "env.stats = () => explodeStats;",
+      "const bumpExplodeStat = (x, y) => { const k = x + ',' + y; explodeStats[k] = (explodeStats[k] || 0) + 1; };",
       "let maxChainOverall = { player: null, length: 0 };",
       "let firstMovePos = null;",
       "const COLOR_NAMES = ['红色','黄色'];",
@@ -510,7 +514,7 @@ function grab(startMarker, endMarker) {
       "return processClick;",
     ].join("\n");
     const env = { calls };
-    return { fn: new Function("env", code)(env), calls };
+    return { fn: new Function("env", code)(env), calls, stats: env.stats };
   };
 
   // 构造 3x3 棋盘，中心一颗 4 点棋子（必炸）
@@ -529,7 +533,7 @@ function grab(startMarker, endMarker) {
   {
     const snapBoard = board(); snapBoard[2][2] = { owner: null, count: 0, blocked: false };
     const snapBoard2 = JSON.parse(JSON.stringify(snapBoard));
-    const { fn: pc, calls } = mkSandbox(null);
+    const { fn: pc, calls, stats } = mkSandbox(null);
     await pc(board(), 5, 2, 2, 0, "explode", "#f00", {
       board: snapBoard2,
       steps: [snapBoard, snapBoard2],
@@ -537,6 +541,9 @@ function grab(startMarker, endMarker) {
       eliminated: [],
       chainCount: 2,
     });
+    if (stats()["2,2"] !== 1 || stats()["1,2"] !== 1) {
+      errs.push("兵家必争之地：引擎爆炸坐标应累计到格子统计，实际 " + JSON.stringify(stats()));
+    }
     // playExplosion 是「这一格炸了」的核心信号；冲击波/粒子依赖真实 DOM
     // 元素（cells[x][y]），无 DOM 环境下拿不到 el，所以只验证前者。
     if (calls.explosion !== 2) {
@@ -905,7 +912,7 @@ function grab(startMarker, endMarker) {
     "let maxPlayers = 3, size = 7, cols = 7, boardCells = null;",
     "const borderMode = 'default', capMode = '4', capStyle = 'two-one', winCondition = 'last';",
     "let playerBarMetric = 'ml', gameMode = 'eve', aiAlgorithm = 'pvs', aiDepth = 3;",
-    "const gameCount = 4, chainStats = {}, maxChainOverall = { player: null, length: 0 };",
+    "const gameCount = 4, chainStats = {}, explodeStats = { '2,2': 3 }, maxChainOverall = { player: null, length: 0 };",
     "const eliminationInfo = { 1: 0 }, eliminationRounds = [[1], [2]];",
     "const aiPlayers = new Set([0, 1, 2]);",
     "const aiConfigs = { 0: { algorithm: 'pvs', depth: 3, randomScale: 5, evalKind: 'points' },",
@@ -964,6 +971,8 @@ function grab(startMarker, endMarker) {
     if (!Array.isArray(rec.colors) || rec.colors.join(",") !== "#123456,#ABCDEF,#000000")
       errs.push("历史保存：自定义玩家颜色没写进去，实际 " + JSON.stringify(rec.colors));
     if (!rec.history || !rec.history.c) errs.push("历史保存：回合历史应为紧凑格式");
+    if (!rec.explodeStats || rec.explodeStats["2,2"] !== 3)
+      errs.push("历史保存：兵家必争之地的每格爆炸次数应写进记录");
   }
   if (api.cleared.length !== 1) errs.push("历史保存：成功后应清掉 round_history");
 }
@@ -1315,6 +1324,27 @@ function grab(startMarker, endMarker) {
   }
 }
 
+/* ═══════ 兵家必争之地：格子爆炸次数排序与空洞过滤 ═══════ */
+{
+  const fnSrc = grab("function bumpExplodeStat(", "function renderExplodeHotspots(");
+  const api = new Function("let explodeStats={};\n" + fnSrc + "; return {bumpExplodeStat,explodeHotspotRows};")();
+  api.bumpExplodeStat(1, 1);
+  api.bumpExplodeStat(1, 1);
+  api.bumpExplodeStat(0, 2);
+  const cells = ["111", "111", "101"];   // 底部中间是空洞
+  const data = api.explodeHotspotRows(
+    { "1,1": 2, "0,2": 1 },
+    3, 3, cells, 3
+  );
+  if (data.hot[0].i !== 1 || data.hot[0].j !== 1 || data.hot[0].n !== 2)
+    errs.push("兵家必争之地：最常被炸的格子应排在第一");
+  if (data.cold.length !== 3 || data.cold[0].n !== 0)
+    errs.push("兵家必争之地：最少被炸的格子应包含 0 次格");
+  if (data.hot.some(c => cells[c.i][c.j] === "0") || data.cold.some(c => cells[c.i][c.j] === "0"))
+    errs.push("兵家必争之地：空洞不该进榜");
+  if (data.total !== 3) errs.push("兵家必争之地：总爆炸次数应为 3，实际 " + data.total);
+}
+
   if (errs.length > before) {
     // 把这一文件新增的错误标注来源，避免两份报错混在一起分不清
     for (let k = before; k < errs.length; k++) errs[k] = "[" + label + "] " + errs[k];
@@ -1322,7 +1352,7 @@ function grab(startMarker, endMarker) {
 }
 
 for (const file of SOURCES) {
-  await checkFile(readFileSync(file, "utf-8"), file.includes("docs") ? "docs" : "tauri");
+  await checkFile(readAppSource(file), file.includes("docs") ? "docs" : "tauri");
 }
 
 /* ═══════ README 目录：每个锚点都要能跳到真实标题 ═══════

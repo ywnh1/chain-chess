@@ -144,6 +144,7 @@ Windows / Linux（Tauri）、Android（Tauri）、浏览器 PWA（WASM）。
 | `engine/` | **唯一的规则与 AI 实现**（crate `chain_chess_core`），两个宿主共用 |
 | `tauri/src-tauri/` | Tauri v2 宿主：命令、存储、局域网联机（`lan.rs`） |
 | `tauri/public/` | 桌面 / Android 的前端（原生 JS + CSS，零框架） |
+| `tauri/public/js/` | 前端模块，按 `index.html` 里的 `<script>` 顺序加载（经典脚本，共享全局作用域） |
 | `docs/` | PWA 版：前端独立副本 + `docs/wasm/` 导出层 + `docs/pkg/` WASM 产物 |
 | `download.html` | 下载中心页面 |
 | `release/` | 构建产物（gitignore，不进仓库） |
@@ -154,14 +155,14 @@ Windows / Linux（Tauri）、Android（Tauri）、浏览器 PWA（WASM）。
 - `docs/` → PWA（独立副本，**不自动同步**）
 - `download.html` → 下载页
 
-改 `tauri/public/app.js` 后，`docs/app.js` 里对应改动要手动搬：CHANGELOG 数组、
+改 `tauri/public/js/*.js` 后，`docs/js/` 里对应改动要手动搬：CHANGELOG 数组、
 HINTS 定义、各页面的 `back` 声明。`tauri/check_html.mjs` 会校验两份 hint key 一致。
 
 ## 自带检查（改完必跑）
 
 ```bash
 node tauri/check_html.mjs      # HTML 结构、hint key、screen 与路由对应
-node tauri/check_logic.mjs     # 从两份 app.js 抽真实函数跑断言
+node tauri/check_logic.mjs     # 从两份 js/*.js 拼回的源码抽真实函数跑断言
 node tauri/check_lan.mjs       # 局域网联机协议（多沙箱模拟收发）
 node tauri/check_nav.mjs       # 页面返回逻辑（逐条验证「从哪进就回哪」）
 node tauri/check_pwa_wasm.mjs  # PWA 的 wasm 产物（直接加载 docs/pkg 跑规则）
