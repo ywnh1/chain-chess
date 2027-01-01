@@ -1,8 +1,8 @@
 {
-  "version": "4.2.0",
-  "notes": "Added an interactive first-run tutorial (real matches, AI first-move forbidden zone, two explosions), an in-app color picker with conflict suggestions, and more visible launch/start transitions; fixed stats/ranking alignment and AI report placeholder escaping",
-  "notes_zh": "新增：首次安装交互式新手指导（真实对局、AI 首子禁区、两次爆炸）、应用内调色板与颜色冲突提示、更明显的启动和开局转场；修复：统计与排名指标对齐、AI 报告占位符转义",
-  "pub_date": "2026-12-25T00:00:00Z",
+  "version": "4.2.1",
+  "notes": "Added: Hotspots heatmap (manual add and center-explosion counts in pause, settlement, and history details), Fork branching; fixed: grey buttons in dark mode and custom-board shapes lost in replays; refactored: frontend split into 27 modules",
+  "notes_zh": "新增：兵家必争之地热力图（暂停、结算、历史详情可看手动加点与中心爆炸统计）、Fork 分叉存局；修复：暗色按钮发灰、自定义棋盘回放丢形状；重构：前端拆成 27 个模块",
+  "pub_date": "2027-01-01T00:00:00Z",
   "platforms": {
     "android": {
       "url": "https://ywnh1.free.leoi.org",
