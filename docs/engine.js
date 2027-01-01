@@ -413,16 +413,42 @@
 
   let wasmModule = null;
   let wasmPromise = null;
+  async function readEngineCache(cache, href) {
+    if (!cache) return null;
+    let hit = null;
+    try { hit = await cache.match(href); } catch (e) {}
+    if (!hit) { try { hit = await cache.match(href, {ignoreSearch: true}); } catch (e) {} }
+    if (!hit) return null;
+    try { return await hit.arrayBuffer(); } catch (e) { return null; }
+  }
   function ensureWasm() {
     if (wasmModule) return Promise.resolve(wasmModule);
     if (!wasmPromise) {
       wasmPromise = cachesReady
         .then(function () { return import(engineAssetUrl('chain_chess_engine.js').href); })
         .then(async (m) => {
-          // no-store Request 绕过 HTTP 缓存；旧 SW 的旧缓存也已经在上一步删掉。
-          let initArg = engineAssetUrl('chain_chess_engine_bg.wasm').href;
-          try { initArg = new Request(initArg, {cache: 'no-store'}); } catch (e) {}
-          await m.default({module_or_path: initArg});   // init（fetch wasm）
+          const wasmUrl = engineAssetUrl('chain_chess_engine_bg.wasm');
+          const wasmHref = wasmUrl.href;
+          let cache = null;
+          if (_engineAssetRev && typeof caches !== 'undefined' && caches.open) {
+            try { cache = await caches.open('chain-chess-v' + _engineAssetRev); } catch (e) {}
+          }
+          // 直接读当前版本的 CacheStorage，绕开 Service Worker 的网络优先等待：
+          // 在慢网络下（尤其是 GitHub Pages），SW 即使命中缓存也要先等网络超时，
+          // 实测 wasm 单次要 16–39 秒，表现为「点棋盘没反应但作弊能落子」。
+          let bytes = await readEngineCache(cache, wasmHref);
+          if (!bytes) {
+            let initArg = wasmHref;
+            try { initArg = new Request(wasmHref, {cache: 'no-store'}); } catch (e) {}
+            const res = await fetch(initArg);
+            if (!res.ok) throw new Error('WASM 下载失败 HTTP ' + res.status);
+            bytes = await res.arrayBuffer();
+            // 写回当前版本缓存，下一次打开页可直接命中，不必再等网络。
+            if (cache) {
+              try { await cache.put(wasmHref, new Response(bytes, {headers: {'content-type': 'application/wasm'}})); } catch (e) {}
+            }
+          }
+          await m.default({module_or_path: bytes});
           wasmModule = m;
           return m;
         })
@@ -432,6 +458,18 @@
         });
     }
     return wasmPromise;
+  }
+
+  // 落子只等引擎极短时间；引擎还在下载（慢网/首次打开）时先交给前端的
+  // 本地模拟路径，棋子立刻能落下，引擎继续在后台加载。否则一个 3.7MB 的
+  // wasm 会把所有落子都卡住。
+  function engineWithTimeout(promise, ms, message) {
+    return Promise.race([
+      promise,
+      new Promise(function (_, reject) {
+        setTimeout(function () { reject(new Error(message)); }, ms);
+      })
+    ]);
   }
 
   // ── 引擎命令（WASM） ──
@@ -481,8 +519,11 @@
   async function webInvoke(cmd, args) {
     args = args || {};
     switch (cmd) {
-      // 引擎命令
+      // 落子：引擎未就绪/很慢时最多等 2 秒，失败走 localClick 的 JS 回退，
+      // 不要因为 wasm 下载慢让棋盘看起来完全无法落子。
       case 'process_move':
+        return engineWithTimeout(engineInvoke(cmd, args), 2000, 'WASM 引擎响应超时');
+      // 其余引擎命令
       case 'replay_moves':
       case 'rate_board':
       case 'ai_move':
