@@ -10,7 +10,19 @@ function getPlayerLabel(p){
 function winnerFromEngine(result){
   if(!result||!result.gameOver)return null;
   const w=result.winner;
-  return (w===null||w===undefined)?null:w;
+  if(w===null||w===undefined)return null;
+  // 旧版 PWA 引擎只把「有棋子的人」算作活人：第一颗子落地，或者还有人没落
+  // 首子时，就可能提前判胜。与当前引擎 check_win 的 still_waiting 保持同一
+  // 判据：还有未淘汰且没有棋子的玩家时，这个终局不成立。
+  if(Array.isArray(result.board)&&Array.isArray(result.eliminated)&&typeof maxPlayers==='number'&&typeof hasPieces==='function'){
+    for(let p=0;p<maxPlayers;p++){
+      if(p===w)continue;
+      if(result.eliminated.indexOf(p)>=0)continue;
+      if(typeof eliminatedPlayers!=='undefined'&&eliminatedPlayers&&eliminatedPlayers.has&&eliminatedPlayers.has(p))continue;
+      if(!hasPieces(p,result.board))return null;
+    }
+  }
+  return w;
 }
 
 // 处理一轮淘汰：记录击败者、播放音效、toast 播报

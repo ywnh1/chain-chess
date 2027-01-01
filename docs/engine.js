@@ -12,6 +12,17 @@
 (function () {
   'use strict';
 
+  // engine.js 自身由页面带 ?v= 版本串加载；WASM 资源沿用这个版本串，
+  // 避免旧版 Service Worker 把不带版本的 .wasm 当成永不更新的静态资源。
+  let _engineAssetRev = '';
+  try {
+    const cs = document.currentScript;
+    if (cs && cs.src) _engineAssetRev = new URL(cs.src, location.href).searchParams.get('v') || '';
+  } catch (e) {}
+  if (!_engineAssetRev && typeof currentAppVersion === 'function') {
+    try { _engineAssetRev = currentAppVersion() || ''; } catch (e) {}
+  }
+
   const LS_PREFIX = 'chainchess:';
   const HISTORY_KEY = 'history';
   const ROUND_KEY = 'roundHistory';
@@ -372,14 +383,46 @@
   }
 
   // ── WASM 引擎加载（动态 import，懒加载） ──
+  //
+  // 历史上的 PWA Service Worker 曾把 .wasm 视为缓存优先资源，而且 wasm
+  // 文件名不带版本号；结果页面 HTML/JS 已是新版，引擎却一直是旧缓存。
+  // 旧引擎的判胜逻辑缺少「还没落首子的玩家仍算在场」的守卫，第一颗子落地
+  // 就会误判终局。这里在加载引擎前清掉旧的 chain-chess 缓存，并给胶水模块
+  // 和 wasm 都带上当前资源版本，强制拿到当前引擎。
+  async function purgeLegacyEngineCaches() {
+    if (!_engineAssetRev || typeof caches === 'undefined' || !caches.keys) return;
+    const keep = 'chain-chess-v' + _engineAssetRev;
+    try {
+      const keys = await caches.keys();
+      const stale = keys.filter(function (k) { return k.indexOf('chain-chess-v') === 0 && k !== keep; });
+      if (stale.length) {
+        await Promise.all(stale.map(function (k) { return caches.delete(k); }));
+        console.warn('[engine.js] 已清理旧缓存:', stale.join(', '));
+      }
+    } catch (e) {
+      console.warn('[engine.js] 清理旧缓存失败:', e && e.message ? e.message : e);
+    }
+  }
+  const cachesReady = purgeLegacyEngineCaches();
+
+  function engineAssetUrl(file) {
+    const url = new URL('./pkg/' + file, document.baseURI);
+    if (_engineAssetRev) url.searchParams.set('v', _engineAssetRev);
+    return url;
+  }
+
   let wasmModule = null;
   let wasmPromise = null;
   function ensureWasm() {
     if (wasmModule) return Promise.resolve(wasmModule);
     if (!wasmPromise) {
-      wasmPromise = import('./pkg/chain_chess_engine.js')
+      wasmPromise = cachesReady
+        .then(function () { return import(engineAssetUrl('chain_chess_engine.js').href); })
         .then(async (m) => {
-          await m.default();           // init（fetch wasm）
+          // no-store Request 绕过 HTTP 缓存；旧 SW 的旧缓存也已经在上一步删掉。
+          let initArg = engineAssetUrl('chain_chess_engine_bg.wasm').href;
+          try { initArg = new Request(initArg, {cache: 'no-store'}); } catch (e) {}
+          await m.default({module_or_path: initArg});   // init（fetch wasm）
           wasmModule = m;
           return m;
         })

@@ -1183,11 +1183,22 @@ function grab(startMarker, endMarker) {
 {
   const helper = grab("function winnerFromEngine(", "function handleEliminations(");
   if (!helper.includes("function winnerFromEngine(")) errs.push("胜利规则：缺少 winnerFromEngine 辅助函数");
-  const wfe = new Function(helper + "; return winnerFromEngine;")();
+  const wfe = new Function("maxPlayers", "hasPieces", "eliminatedPlayers", helper + "; return winnerFromEngine;")(
+    2, (p, b) => b.some(r => r.some(c => c.owner === p)), new Set());
   if (wfe({ gameOver: true, winner: 0 }) !== 0) errs.push("胜利规则：赢家是 0 号时必须返回 0（不能当成假值）");
   if (wfe({ gameOver: true, winner: null }) !== null) errs.push("胜利规则：winner 为 null 应返回 null");
   if (wfe({ gameOver: false, winner: 3 }) !== null) errs.push("胜利规则：未结束的落子不该判胜");
   if (wfe(null) !== null) errs.push("胜利规则：没有引擎结果时应返回 null");
+  // 旧版 PWA 引擎把「还没落首子」的玩家当成已出局，第一颗子落地就判胜。
+  // 前端必须拒绝这种终局，直到所有未淘汰玩家都至少有一颗棋子。
+  const loneBoard = [
+    [{ owner: 0, count: 3, blocked: false }, { owner: null, count: 0, blocked: false }],
+    [{ owner: null, count: 0, blocked: false }, { owner: null, count: 0, blocked: false }]
+  ];
+  if (wfe({ gameOver: true, winner: 0, eliminated: [], board: loneBoard }) !== null)
+    errs.push("胜利规则：还有未淘汰玩家没落首子时不该判胜");
+  if (wfe({ gameOver: true, winner: 0, eliminated: [1], board: loneBoard }) !== 0)
+    errs.push("胜利规则：其他玩家都已淘汰时仍应正常判胜");
 
   // 人类落子、AI 落子、悔棋重放、AI 首子 —— 四条路径都要读引擎胜负
   const uses = (appJs.match(/winnerFromEngine\(result\)/g) || []).length;
