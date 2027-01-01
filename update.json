@@ -6,15 +6,15 @@
   "platforms": {
     "android": {
       "url": "https://ywnh1.free.leoi.org",
-      "size": 12698139
+      "size": 12747291
     },
     "windows": {
       "url": "https://ywnh1.free.leoi.org",
-      "size": 11440640
+      "size": 11494912
     },
     "linux": {
       "url": "https://ywnh1.free.leoi.org",
-      "size": 4433152
+      "size": 4469770
     }
   }
 }
